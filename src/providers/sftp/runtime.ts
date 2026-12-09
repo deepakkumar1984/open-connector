@@ -5,6 +5,7 @@ import type { ProviderTransitFile } from "../provider-files.ts";
 import type { Socket, TcpNetConnectOpts } from "node:net";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import type { SFTPWrapper } from "ssh2";
+import type { FileInfo } from "ssh2-sftp-client";
 
 import { createHash } from "node:crypto";
 import { connect as connectSocket } from "node:net";
@@ -592,7 +593,7 @@ function listingEntryType(type: string): "file" | "directory" | "symlink" | "oth
 }
 
 /** Rebuild the rwxr-xr-x string from the per-class rights the listing parsed out of the long name. */
-function listingPermissions(rights: SftpClient.FileInfo["rights"]): string {
+function listingPermissions(rights: FileInfo["rights"]): string {
   return [rights.user, rights.group, rights.other]
     .map(
       (bits) => `${bits.includes("r") ? "r" : "-"}${bits.includes("w") ? "w" : "-"}${/[xsStT]/.exec(bits)?.[0] ?? "-"}`,
