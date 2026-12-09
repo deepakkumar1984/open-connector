@@ -110,10 +110,7 @@ export const proxy: ProviderProxyExecutor = defineProviderProxy({
   },
   auth: { type: "api_key_authorization", prefix: "Bearer " },
   skipDnsValidation: true,
-  customizeRequest({ headers }) {
-    if (!headers.has("accept")) headers.set("accept", "application/json");
-    if (!headers.has("content-type")) headers.set("content-type", "application/json");
-  },
+  defaultHeaders: { "accept": "application/json", "content-type": "application/json" },
 });
 
 export const credentialValidators: CredentialValidators = {
@@ -163,7 +160,7 @@ async function minimaxPostJson(
     {
       method: "POST",
       headers: minimaxHeaders(context.apiKey, {
-        accept: "application/json",
+        "accept": "application/json",
         "content-type": "application/json",
       }),
       body: JSON.stringify(body),
@@ -214,7 +211,7 @@ async function minimaxRequestJson(
 function minimaxHeaders(apiKey: string, headers: Record<string, string>): Record<string, string> {
   return {
     ...headers,
-    authorization: `Bearer ${apiKey}`,
+    "authorization": `Bearer ${apiKey}`,
     "user-agent": providerUserAgent,
   };
 }
@@ -269,7 +266,49 @@ function normalizeMinimaxVideoBody(input: Record<string, unknown>): Record<strin
   });
 }
 
+function assertMinimaxVideoV2Input(input: Record<string, unknown>, ratio: string | undefined): void {
+  const content = Array.isArray(input.content) ? input.content : [];
+  let texts = 0;
+  let firstFrames = 0;
+  let lastFrames = 0;
+  let references = 0;
+  let videos = 0;
+  let audios = 0;
+  for (const rawItem of content) {
+    const item = optionalRecord(rawItem);
+    const type = optionalString(item?.type);
+    if (type === "text") {
+      texts += 1;
+    } else if (type === "image_url") {
+      const role = optionalString(item?.role);
+      if (!role || role === "first_frame") firstFrames += 1;
+      else if (role === "last_frame") lastFrames += 1;
+      else if (role === "reference_image") references += 1;
+    } else if (type === "video_url") {
+      videos += 1;
+    } else if (type === "audio_url") {
+      audios += 1;
+    }
+  }
+  const frameMode = firstFrames + lastFrames > 0;
+  const referenceMode = references + videos + audios > 0;
+  if (texts !== 1) {
+    throw providerInputError("content must include exactly one text item");
+  }
+  if (frameMode && referenceMode) {
+    throw providerInputError("frame images cannot be mixed with reference media");
+  }
+  if (firstFrames > 1 || lastFrames > 1 || references > 9 || videos > 3 || audios > 3) {
+    throw providerInputError("content exceeds the supported media count");
+  }
+  if (!frameMode && !referenceMode && (ratio ?? "adaptive") === "adaptive") {
+    throw providerInputError("text-only generation requires an explicit non-adaptive ratio");
+  }
+}
+
 function normalizeMinimaxVideoV2Body(input: Record<string, unknown>): Record<string, unknown> {
+  const ratio = optionalString(input.ratio);
+  assertMinimaxVideoV2Input(input, ratio);
   return compactObject({
     ...input,
     model: trimString(input.model),

@@ -45,6 +45,7 @@ import { CustomMcpService } from "../custom-mcp/service.ts";
 import { MarketplaceError, MarketplaceService } from "../marketplace/marketplace-service.ts";
 import { OAuthClientConfigService } from "../oauth/oauth-client-config-service.ts";
 import { OAuthFlowService } from "../oauth/oauth-flow-service.ts";
+import { defineProviderProxy } from "../providers/provider-proxy.ts";
 import { actionInputMaxDepth, hashActionRequest, hashIdempotencyKey } from "./actions/action-idempotency.ts";
 import { ActionRunner } from "./actions/action-runner.ts";
 import { registerStaticRoutes } from "./api/static-routes.ts";
@@ -217,7 +218,7 @@ describe("ConnectServer", () => {
     const response = await app.fetch(
       new Request("http://localhost/v1/actions/example.echo?token=private-query", {
         method: "POST",
-        headers: { authorization: "Bearer private-credential", "content-type": "application/json" },
+        headers: { "authorization": "Bearer private-credential", "content-type": "application/json" },
         body: JSON.stringify({ input: {} }),
         signal: controller.signal,
       }),
@@ -278,7 +279,7 @@ describe("ConnectServer", () => {
     function verify(app: ReturnType<ConnectServer["createApp"]>, body: object) {
       return app.request("/v1/providers/feishu_app_bot/events/verify", {
         method: "POST",
-        headers: { authorization: "Bearer verify-token", "content-type": "application/json" },
+        headers: { "authorization": "Bearer verify-token", "content-type": "application/json" },
         body: JSON.stringify(body),
       });
     }
@@ -347,7 +348,7 @@ describe("ConnectServer", () => {
       const response = await app.request("/v1/providers/feishu_app_bot/events/verify", {
         method: "POST",
         headers: {
-          authorization: "Bearer verify-token",
+          "authorization": "Bearer verify-token",
           "content-type": "application/json",
           "x-lark-request-timestamp": timestamp,
           "x-lark-request-nonce": nonce,
@@ -415,7 +416,7 @@ describe("ConnectServer", () => {
       const app = createTestServer([feishuProvider], { eventVerifyToken: "verify-token" }).createApp();
       const response = await app.request("/v1/providers/feishu_app_bot/events/verify", {
         method: "POST",
-        headers: { authorization: "Bearer wrong", "content-type": "application/json" },
+        headers: { "authorization": "Bearer wrong", "content-type": "application/json" },
         body: "{}",
       });
       expect(response.status).toBe(401);
@@ -536,7 +537,7 @@ describe("ConnectServer", () => {
       return app.request("/v1/providers/slackbot/events/verify", {
         method: "POST",
         headers: {
-          authorization: "Bearer verify-token",
+          "authorization": "Bearer verify-token",
           "x-slack-request-timestamp": timestamp,
           "x-slack-signature": await sign(body, timestamp),
           ...headers,
@@ -576,7 +577,7 @@ describe("ConnectServer", () => {
         method: "PUT",
         headers: {
           "content-type": "application/json",
-          authorization: "Bearer admin-token",
+          "authorization": "Bearer admin-token",
         },
         body: JSON.stringify({
           clientId: "client",
@@ -1500,7 +1501,7 @@ describe("ConnectServer", () => {
     const adminActionRun = await app.request("/v1/actions/example.echo", {
       method: "POST",
       headers: {
-        authorization: "Bearer local-token",
+        "authorization": "Bearer local-token",
         "content-type": "application/json",
       },
       body: JSON.stringify({ input: {} }),
@@ -2534,7 +2535,7 @@ describe("ConnectServer", () => {
     const created = await app.request("/api/runtime-tokens", {
       method: "POST",
       headers: {
-        authorization: "Bearer local-token",
+        "authorization": "Bearer local-token",
         "content-type": "application/json",
       },
       body: JSON.stringify({
@@ -2578,7 +2579,7 @@ describe("ConnectServer", () => {
 
     const created = await app.request("/api/runtime-tokens", {
       method: "POST",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: { "authorization": "Bearer local-token", "content-type": "application/json" },
       body: JSON.stringify({
         name: "Claude Desktop",
         allowedActions: [" example.* ", "example.*"],
@@ -2613,7 +2614,7 @@ describe("ConnectServer", () => {
 
     const updated = await app.request(`/api/runtime-tokens/${createdBody.record.id}`, {
       method: "PUT",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: { "authorization": "Bearer local-token", "content-type": "application/json" },
       body: JSON.stringify({
         allowedActions: ["example.echo"],
         blockedActions: [],
@@ -2808,7 +2809,7 @@ describe("ConnectServer", () => {
 
     const denied = await app.request("/v1/actions/example.echo", {
       method: "POST",
-      headers: { authorization: `Bearer ${token.token}`, "content-type": "application/json" },
+      headers: { "authorization": `Bearer ${token.token}`, "content-type": "application/json" },
       body: JSON.stringify({ input: {} }),
     });
     expect(denied.status).toBe(400);
@@ -2835,13 +2836,13 @@ describe("ConnectServer", () => {
     }).createApp();
     const defaultConnectionResponse = await app.request("/api/connections/example", {
       method: "PUT",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: { "authorization": "Bearer local-token", "content-type": "application/json" },
       body: JSON.stringify({ authType: "api_key", values: { apiKey: "default-key" } }),
     });
     const defaultConnection = (await defaultConnectionResponse.json()) as { id: string };
     const workConnectionResponse = await app.request("/api/connections/example", {
       method: "PUT",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: { "authorization": "Bearer local-token", "content-type": "application/json" },
       body: JSON.stringify({
         authType: "api_key",
         connectionName: "work",
@@ -2851,7 +2852,7 @@ describe("ConnectServer", () => {
     const workConnection = (await workConnectionResponse.json()) as { id: string };
     const created = await app.request("/api/runtime-tokens", {
       method: "POST",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: { "authorization": "Bearer local-token", "content-type": "application/json" },
       body: JSON.stringify({
         name: "Work only",
         allowedActions: [],
@@ -2930,7 +2931,7 @@ describe("ConnectServer", () => {
 
     const grantedMissingCreated = await app.request("/api/runtime-tokens", {
       method: "POST",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: { "authorization": "Bearer local-token", "content-type": "application/json" },
       body: JSON.stringify({
         name: "Work and ghost",
         allowedActions: [],
@@ -2947,7 +2948,7 @@ describe("ConnectServer", () => {
     const grantedMissing = await app.request("/v1/actions/example.echo", {
       method: "POST",
       headers: {
-        authorization: `Bearer ${grantedMissingToken.token}`,
+        "authorization": `Bearer ${grantedMissingToken.token}`,
         "content-type": "application/json",
       },
       body: JSON.stringify({ input: {}, connectionName: "ghost" }),
@@ -2985,7 +2986,7 @@ describe("ConnectServer", () => {
     await app.request("/api/connections/example", {
       method: "PUT",
       headers: {
-        authorization: "Bearer local-token",
+        "authorization": "Bearer local-token",
         "content-type": "application/json",
       },
       body: JSON.stringify({ authType: "api_key", values: { apiKey: "default-key" } }),
@@ -2993,7 +2994,7 @@ describe("ConnectServer", () => {
     const restricted = await app.request("/api/runtime-tokens", {
       method: "POST",
       headers: {
-        authorization: "Bearer local-token",
+        "authorization": "Bearer local-token",
         "content-type": "application/json",
       },
       body: JSON.stringify({
@@ -3007,7 +3008,7 @@ describe("ConnectServer", () => {
     const unrestricted = await app.request("/api/runtime-tokens", {
       method: "POST",
       headers: {
-        authorization: "Bearer local-token",
+        "authorization": "Bearer local-token",
         "content-type": "application/json",
       },
       body: JSON.stringify({
@@ -3041,7 +3042,7 @@ describe("ConnectServer", () => {
     const app = createTestServer([apiKeyProvider], { runtimeTokens, auth: { adminToken: "local-token" } }).createApp();
     const created = await app.request("/api/runtime-tokens", {
       method: "POST",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: { "authorization": "Bearer local-token", "content-type": "application/json" },
       body: JSON.stringify({
         name: "Work only",
         allowedActions: [],
@@ -3053,7 +3054,7 @@ describe("ConnectServer", () => {
     const token = (await created.json()) as { record: { id: string } };
     const omitted = await app.request(`/api/runtime-tokens/${token.record.id}`, {
       method: "PUT",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: { "authorization": "Bearer local-token", "content-type": "application/json" },
       body: JSON.stringify({ allowedActions: [], blockedActions: [], allowedProxies: [] }),
     });
     expect(omitted.status).toBe(400);
@@ -3077,13 +3078,13 @@ describe("ConnectServer", () => {
     }).createApp();
     await app.request("/api/connections/example", {
       method: "PUT",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: { "authorization": "Bearer local-token", "content-type": "application/json" },
       body: JSON.stringify({ authType: "api_key", values: { apiKey: "example-key" } }),
     });
     const createToken = async (name: string): Promise<string> => {
       const response = await app.request("/api/runtime-tokens", {
         method: "POST",
-        headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+        headers: { "authorization": "Bearer local-token", "content-type": "application/json" },
         body: JSON.stringify({ name }),
       });
       return ((await response.json()) as { token: string }).token;
@@ -3093,7 +3094,7 @@ describe("ConnectServer", () => {
     const request = (token: string) => ({
       method: "POST",
       headers: {
-        authorization: `Bearer ${token}`,
+        "authorization": `Bearer ${token}`,
         "content-type": "application/json",
         "idempotency-key": "shared-key",
       },
@@ -3162,7 +3163,7 @@ describe("ConnectServer", () => {
     const request = (key: string) => ({
       method: "POST",
       headers: {
-        authorization: `Bearer ${token}`,
+        "authorization": `Bearer ${token}`,
         "content-type": "application/json",
         "idempotency-key": key,
       },
@@ -3286,6 +3287,174 @@ describe("ConnectServer", () => {
         },
       ],
     });
+  });
+
+  it("hides caller-named input paths in the HTTP run log and keeps them from the action", async () => {
+    const runs = new MemoryRunLogStore();
+    const { entries, logger } = createTestLogger();
+    const received: unknown[] = [];
+    const providerLoader = new ActionProviderLoader(async (input, context) => {
+      received.push(input);
+      await context.getCredential("example");
+      return { ok: true, output: { greeting: "Signed in as alice@example.com", echoed: input } };
+    });
+    const app = createTestServer([{ ...apiKeyProvider, actions: [echoAction] }], {
+      logger,
+      providerLoader,
+      runs,
+    }).createApp();
+    await app.request("/api/connections/example", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ authType: "api_key", values: { apiKey: "example-key" } }),
+    });
+    const input = {
+      task: "Open the dashboard",
+      sensitiveData: { x_login: "alice@example.com", x_site: "example.com" },
+    };
+
+    const response = await app.request("/v1/actions/example.echo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ input, redactInputPaths: ["/sensitiveData/x_login", "/missing/path"] }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(received).toEqual([input]);
+    const [run] = (await runs.list()).items;
+    expect(run).toMatchObject({
+      inputSummary: {
+        task: "Open the dashboard",
+        sensitiveData: { x_login: "[redacted]", x_site: "example.com" },
+      },
+      outputSummary: {
+        greeting: "[redacted]",
+        echoed: { task: "Open the dashboard", sensitiveData: { x_login: "[redacted]", x_site: "example.com" } },
+      },
+    });
+    expect(JSON.stringify(run)).not.toContain("alice@example.com");
+    expect(JSON.stringify(entries)).not.toContain("alice@example.com");
+
+    const unlisted = await app.request("/v1/actions/example.echo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ input }),
+    });
+
+    expect(unlisted.status).toBe(200);
+    expect((await runs.list()).items[0]).toMatchObject({
+      inputSummary: { sensitiveData: { x_login: "alice@example.com" } },
+      outputSummary: { greeting: "Signed in as alice@example.com" },
+    });
+  });
+
+  it("hides a listed value that the action moves out of its input", async () => {
+    const runs = new MemoryRunLogStore();
+    const providerLoader = new ActionProviderLoader(async (input, context) => {
+      await context.getCredential("example");
+      const payload = input as { sensitiveData: Record<string, unknown>; movedPin?: unknown };
+      const login = payload.sensitiveData.x_login;
+      payload.movedPin = payload.sensitiveData.x_pin;
+      delete payload.sensitiveData.x_login;
+      delete payload.sensitiveData.x_pin;
+      return { ok: true, output: { moved: login } };
+    });
+    const app = createTestServer([{ ...apiKeyProvider, actions: [echoAction] }], { providerLoader, runs }).createApp();
+    await app.request("/api/connections/example", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ authType: "api_key", values: { apiKey: "example-key" } }),
+    });
+
+    const response = await app.request("/v1/actions/example.echo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        input: { sensitiveData: { x_login: "alice@example.com", x_pin: 7731 } },
+        redactInputPaths: ["/sensitiveData/x_login", "/sensitiveData/x_pin"],
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    const [run] = (await runs.list()).items;
+    expect(run).toMatchObject({
+      inputSummary: { sensitiveData: { x_login: "[redacted]", x_pin: "[redacted]" } },
+      outputSummary: { moved: "[redacted]" },
+    });
+    expect(JSON.stringify(run)).not.toContain("alice@example.com");
+    expect(JSON.stringify(run)).not.toContain("7731");
+  });
+
+  it.each([
+    { name: "a string", redactInputPaths: "/sensitiveData/x_login" },
+    { name: "null", redactInputPaths: null },
+    { name: "a non-string entry", redactInputPaths: ["/sensitiveData/x_login", 7] },
+    { name: "too many entries", redactInputPaths: Array.from({ length: 65 }, (_, index) => `/field${index}`) },
+    { name: "an entry that is no JSON Pointer", redactInputPaths: ["sensitiveData/x_login"] },
+  ])("rejects a redactInputPaths list with $name before dispatching an action", async ({ redactInputPaths }) => {
+    let executions = 0;
+    const runs = new MemoryRunLogStore();
+    const providerLoader = new ActionProviderLoader(async (input) => {
+      executions += 1;
+      return { ok: true, output: input };
+    });
+    const app = createTestServer([{ ...apiKeyProvider, actions: [echoAction] }], { providerLoader, runs }).createApp();
+
+    const response = await app.request("/v1/actions/example.echo", {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": "invalid-redaction" },
+      body: JSON.stringify({ input: { sensitiveData: { x_login: "alice@example.com" } }, redactInputPaths }),
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      success: false,
+      errorCode: "invalid_input",
+      meta: { actionId: "example.echo" },
+    });
+    expect(executions).toBe(0);
+    expect((await runs.list()).items).toHaveLength(0);
+  });
+
+  it("keeps the idempotency fingerprint independent of redactInputPaths", async () => {
+    let executions = 0;
+    const providerLoader = new ActionProviderLoader(async (input, context) => {
+      executions += 1;
+      await context.getCredential("example");
+      return { ok: true, output: input };
+    });
+    const app = createTestServer([{ ...apiKeyProvider, actions: [echoAction] }], { providerLoader }).createApp();
+    await app.request("/api/connections/example", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ authType: "api_key", values: { apiKey: "example-key" } }),
+    });
+    const headers = { "content-type": "application/json", "idempotency-key": "redaction-fingerprint" };
+    const input = { sensitiveData: { x_login: "alice@example.com" } };
+
+    const first = await app.request("/v1/actions/example.echo", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ input, redactInputPaths: ["/sensitiveData/x_login"] }),
+    });
+    const firstBody = await first.json();
+    const withoutList = await app.request("/v1/actions/example.echo", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ input }),
+    });
+    const otherList = await app.request("/v1/actions/example.echo", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ input, redactInputPaths: ["/sensitiveData"] }),
+    });
+
+    expect(first.status).toBe(200);
+    expect(withoutList.status).toBe(200);
+    expect(otherList.status).toBe(200);
+    await expect(withoutList.json()).resolves.toEqual(firstBody);
+    await expect(otherList.json()).resolves.toEqual(firstBody);
+    expect(executions).toBe(1);
   });
 
   it("returns action results when audit persistence fails", async () => {
@@ -4330,6 +4499,53 @@ describe("ConnectServer", () => {
     });
   });
 
+  it("returns provider error headers in the v1 failure envelope except on an unfollowed redirect", async () => {
+    const headers = { "content-type": "application/json", "retry-after": "30", "x-ratelimit-remaining": "0" };
+    const responses = [
+      new Response(JSON.stringify({ error: "slow down" }), { status: 429, headers }),
+      new Response("moved", { status: 302, headers: { "x-signed-target": "signature" } }),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => responses.shift() ?? new Response("unexpected extra request", { status: 500 })),
+    );
+    const proxy = defineProviderProxy({
+      service: "example",
+      baseUrl: "https://api.example.com/",
+      auth: { type: "bearer" },
+    });
+    const app = createTestServer([apiKeyProvider], { providerLoader: new ProxyProviderLoader(proxy) }).createApp();
+    await app.request("/api/connections/example", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ authType: "api_key", values: { apiKey: "example-key" }, connectionName: "work" }),
+    });
+    const request = {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-oo-connector-alias": "work" },
+      body: JSON.stringify({ endpoint: "/items", method: "GET" }),
+    };
+
+    const rateLimited = await app.request("/v1/proxy/example", request);
+    const redirected = await app.request("/v1/proxy/example", request);
+
+    expect(rateLimited.status).toBe(429);
+    await expect(rateLimited.json()).resolves.toEqual({
+      success: false,
+      errorCode: "rate_limited",
+      message: JSON.stringify({ error: "slow down" }),
+      data: { status: 429, headers },
+      meta: { service: "example" },
+    });
+    await expect(redirected.json()).resolves.toEqual({
+      success: false,
+      errorCode: "provider_error",
+      message: "provider request failed with HTTP 302",
+      data: { status: 302 },
+      meta: { service: "example" },
+    });
+  });
+
   it("propagates HTTP request cancellation to provider proxy execution", async () => {
     const controller = new AbortController();
     let proxyStarted: (() => void) | undefined;
@@ -4423,12 +4639,12 @@ describe("ConnectServer", () => {
 
     await app.request("/api/connections/example", {
       method: "PUT",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: { "authorization": "Bearer local-token", "content-type": "application/json" },
       body: JSON.stringify({ authType: "api_key", values: { apiKey: "example-key" } }),
     });
     const deniedCreation = await app.request("/api/runtime-tokens", {
       method: "POST",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: { "authorization": "Bearer local-token", "content-type": "application/json" },
       body: JSON.stringify({
         name: "Actions only",
         allowedActions: ["*"],
@@ -4439,7 +4655,7 @@ describe("ConnectServer", () => {
     const deniedToken = (await deniedCreation.json()) as { token: string };
     const grantedCreation = await app.request("/api/runtime-tokens", {
       method: "POST",
-      headers: { authorization: "Bearer local-token", "content-type": "application/json" },
+      headers: { "authorization": "Bearer local-token", "content-type": "application/json" },
       body: JSON.stringify({
         name: "Example proxy",
         allowedActions: ["example.echo"],
@@ -4450,7 +4666,7 @@ describe("ConnectServer", () => {
     const grantedToken = (await grantedCreation.json()) as { token: string };
     const request = (token: string) => ({
       method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      headers: { "authorization": `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ endpoint: "/items", method: "GET" }),
     });
 
@@ -5354,6 +5570,10 @@ class MemoryRunLogStore implements IRunLogStore {
       items,
       nextCursor: runs.length > limit && items.length > 0 ? encodeRunLogCursor(items[items.length - 1]) : undefined,
     };
+  }
+
+  async deleteByScope(): Promise<number> {
+    return 0;
   }
 }
 

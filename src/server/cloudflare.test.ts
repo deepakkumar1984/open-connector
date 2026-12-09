@@ -1,3 +1,4 @@
+import type { CustomProvider } from "../provider.ts";
 import type {
   AssetsBinding,
   D1DatabaseBinding,
@@ -10,9 +11,11 @@ import type { CloudflareEnv } from "./cloudflare/cloudflare-env.ts";
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { s as schema } from "../core/json-schema.ts";
+import { defineProviderAction } from "../core/provider-definition.ts";
 import { getProviderNetworkPolicy } from "../core/provider-network-policy.ts";
 import { MarketplaceService } from "../marketplace/marketplace-service.ts";
-import worker from "./cloudflare.ts";
+import worker, { createCloudflareWorker } from "./cloudflare.ts";
 import { createWorkerSecretCodec } from "./secrets/worker-secret-codec.ts";
 import { D1RuntimeDatabase } from "./storage/d1/runtime-store.ts";
 import { SqliteD1Database } from "./storage/d1/test-database.ts";
@@ -327,6 +330,283 @@ describe("cloudflare worker", () => {
   });
 });
 
+describe("cloudflare worker OAuth clients from the environment", () => {
+  const oauthApp = {
+    service: "envapp",
+    displayName: "Env App",
+    categories: ["Developer Tools"],
+    authTypes: ["oauth2"],
+    auth: [
+      {
+        type: "oauth2",
+        authorizationUrl: "https://envapp.example.com/oauth/authorize",
+        tokenUrl: "https://envapp.example.com/oauth/token",
+        scopes: ["read"],
+        tokenEndpointAuthMethod: "client_secret_post",
+      },
+    ],
+    actions: [],
+  };
+  // The default worker has already cached a catalog without this provider, so these tests use their own.
+  const oauthWorker = createCloudflareWorker();
+  const databases: SqliteD1Database[] = [];
+  afterEach(() => {
+    for (const database of databases.splice(0)) database.close();
+  });
+
+  function createOAuthEnv(variables: Record<string, string>): CloudflareEnv {
+    const database = new SqliteD1Database();
+    databases.push(database);
+    return {
+      ...createEnv(),
+      DB: database,
+      ASSETS: memoryAssets({
+        "/catalog/index.json": { version: 1, providerCount: 2, chunks: ["apps-0000.json"] },
+        "/catalog/apps-0000.json": [provider, oauthApp],
+      }),
+      ...variables,
+    };
+  }
+
+  function send(env: CloudflareEnv, origin: string, path: string, init?: RequestInit): Promise<Response> {
+    return oauthWorker.fetch(new Request(`${origin}${path}`, init), env, createExecutionContext());
+  }
+
+  it("authorizes with the environment client, lists it without its secret, and refuses admin writes", async () => {
+    const origin = "https://oauth-env.example.com";
+    const env = createOAuthEnv({
+      OAUTH_ENVAPP_CLIENT_ID: "env-client-id",
+      OAUTH_ENVAPP_CLIENT_SECRET: "env-client-secret",
+    });
+
+    const list = await send(env, origin, "/api/oauth/configs");
+    expect(list.status).toBe(200);
+    const body = await list.text();
+    expect(JSON.parse(body)).toMatchObject([
+      { service: "envapp", configured: true, clientId: "env-client-id", configSource: "environment" },
+    ]);
+    expect(body).not.toContain("env-client-secret");
+
+    const started = await send(env, origin, "/api/oauth/connection-requests", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ service: "envapp", connectionName: "work" }),
+    });
+    expect(started.status).toBe(200);
+    const { authorizationUrl } = (await started.json()) as { authorizationUrl: string };
+    expect(new URL(authorizationUrl).searchParams.get("client_id")).toBe("env-client-id");
+
+    for (const init of [
+      {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ clientId: "stored-client-id", clientSecret: "stored-client-secret" }),
+      },
+      { method: "DELETE" },
+    ]) {
+      const response = await send(env, origin, "/api/oauth/configs/envapp", init);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { code: "oauth_client_config_from_environment" } });
+    }
+  });
+
+  it("keeps the admin API path when no environment client is set", async () => {
+    const origin = "https://oauth-env-unset.example.com";
+    const env = createOAuthEnv({});
+
+    const saved = await send(env, origin, "/api/oauth/configs/envapp", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ clientId: "stored-client-id", clientSecret: "stored-client-secret" }),
+    });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ configured: true, configSource: "stored" });
+    const list = await send(env, origin, "/api/oauth/configs");
+    const body = await list.text();
+    expect(JSON.parse(body)).toMatchObject([{ service: "envapp", clientId: "stored-client-id" }]);
+    expect(body).not.toContain("stored-client-secret");
+  });
+
+  it("fails startup for a half pair, naming the missing variable", async () => {
+    const env = createOAuthEnv({ OAUTH_ENVAPP_CLIENT_ID: "env-client-id" });
+    await expect(send(env, "https://oauth-env-half.example.com", "/health")).rejects.toThrow(
+      "OAUTH_ENVAPP_CLIENT_SECRET is required when OAUTH_ENVAPP_CLIENT_ID is set.",
+    );
+  });
+
+  it("fails startup for a variable that names a non-OAuth or unknown service", async () => {
+    for (const [name, message] of [
+      ["OAUTH_EXAMPLE", "example does not support oauth2"],
+      ["OAUTH_NOPE", "OAUTH_NOPE_CLIENT_ID"],
+    ]) {
+      const env = createOAuthEnv({ [`${name}_CLIENT_ID`]: "id", [`${name}_CLIENT_SECRET`]: "secret" });
+      await expect(send(env, "https://oauth-env-unknown.example.com", "/health")).rejects.toThrow(message);
+    }
+  });
+});
+
+describe("cloudflare worker custom providers", () => {
+  const greet = defineProviderAction("customgreet", {
+    name: "greet",
+    description: "Greet someone.",
+    operationType: "read",
+    inputSchema: schema.requiredObject("Greeting input.", { name: schema.nonEmptyString("Who to greet.") }),
+    outputSchema: schema.object("Greeting output.", { greeting: schema.string("The greeting.") }),
+  });
+  const customGreet: CustomProvider = {
+    definition: {
+      service: "customgreet",
+      displayName: "Custom Greeter",
+      categories: ["Productivity"],
+      authTypes: ["no_auth"],
+      auth: [{ type: "no_auth" }],
+      actions: [greet],
+    },
+    load: async () => ({
+      executors: {
+        "customgreet.greet": async (input) => ({
+          ok: true,
+          output: { greeting: `Hello, ${(input as { name: string }).name}!` },
+        }),
+      },
+    }),
+  };
+
+  it("lists and executes a custom provider next to the bundled ones", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const binding = new SqliteD1Database();
+    const hosted = createCloudflareWorker({ customProviders: [customGreet] });
+    const env = { ...createEnv(), DB: binding, OOMOL_CONNECT_RUNTIME_TOKEN: "host-token" };
+    const request = (path: string, body?: unknown) =>
+      hosted.fetch(
+        new Request(`https://host-providers.example.com${path}`, {
+          method: body ? "POST" : "GET",
+          headers: { "authorization": "Bearer host-token", "content-type": "application/json" },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        }),
+        env,
+        createExecutionContext(),
+      );
+    try {
+      const listed = await (await request("/v1/actions?service=customgreet")).json();
+      expect(JSON.stringify(listed)).toContain("customgreet.greet");
+      const response = await request("/v1/actions/customgreet.greet", { input: { name: "Ada" } });
+      expect(response.status).toBe(200);
+      expect((await response.json()).data).toEqual({ greeting: "Hello, Ada!" });
+      // The plain worker knows nothing of the custom provider.
+      const plain = await worker.fetch(
+        new Request("https://host-providers.example.com/v1/actions/customgreet.greet", {
+          method: "POST",
+          headers: { "authorization": "Bearer host-token", "content-type": "application/json" },
+          body: JSON.stringify({ input: { name: "x" } }),
+        }),
+        env,
+        createExecutionContext(),
+      );
+      expect(plain.status).toBeGreaterThanOrEqual(400);
+    } finally {
+      binding.close();
+    }
+  });
+
+  it("keeps the provider list passed at creation when the host changes its array later", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const binding = new SqliteD1Database();
+    const providers = [customGreet];
+    const hosted = createCloudflareWorker({ customProviders: providers });
+    providers.length = 0;
+    const env = { ...createEnv(), DB: binding, OOMOL_CONNECT_RUNTIME_TOKEN: "host-token" };
+    const request = (path: string, body?: unknown) =>
+      hosted.fetch(
+        new Request(`https://host-snapshot.example.com${path}`, {
+          method: body ? "POST" : "GET",
+          headers: { "authorization": "Bearer host-token", "content-type": "application/json" },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        }),
+        env,
+        createExecutionContext(),
+      );
+    try {
+      expect(JSON.stringify(await (await request("/v1/actions?service=customgreet")).json())).toContain(
+        "customgreet.greet",
+      );
+      expect((await request("/v1/actions/customgreet.greet", { input: { name: "Ada" } })).status).toBe(200);
+    } finally {
+      binding.close();
+    }
+  });
+
+  it("rejects a custom provider that shadows a bundled service or repeats another", () => {
+    const shadow: CustomProvider = {
+      ...customGreet,
+      definition: { ...customGreet.definition, service: "github", actions: [] },
+    };
+    expect(() => createCloudflareWorker({ customProviders: [shadow] })).toThrow(
+      "Provider service already registered: github",
+    );
+    expect(() => createCloudflareWorker({ customProviders: [customGreet, customGreet] })).toThrow(
+      "Provider service already registered: customgreet",
+    );
+  });
+
+  it("rejects a Node-only bundled service id when the worker is created", () => {
+    const shadow: CustomProvider = {
+      ...customGreet,
+      definition: { ...customGreet.definition, service: "sftp", actions: [] },
+    };
+    expect(() => createCloudflareWorker({ customProviders: [shadow] })).toThrow(
+      "Provider service already registered: sftp",
+    );
+  });
+
+  it("rejects an invalid service id or a stray action when the worker is created", () => {
+    const invalid: CustomProvider = { ...customGreet, definition: { ...customGreet.definition, service: "Not Valid" } };
+    expect(() => createCloudflareWorker({ customProviders: [invalid] })).toThrow("Not Valid");
+    const stray: CustomProvider = {
+      ...customGreet,
+      definition: { ...customGreet.definition, actions: [{ ...greet, id: "other.greet", service: "other" }] },
+    };
+    expect(() => createCloudflareWorker({ customProviders: [stray] })).toThrow("other.greet");
+  });
+
+  it("loads a custom provider module once across executions", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => (release = resolve));
+    const load = vi.fn(async () => {
+      await pending;
+      return customGreet.load();
+    });
+    const binding = new SqliteD1Database();
+    const hosted = createCloudflareWorker({ customProviders: [{ ...customGreet, load }] });
+    const env = { ...createEnv(), DB: binding, OOMOL_CONNECT_RUNTIME_TOKEN: "host-token" };
+    const execute = () =>
+      hosted.fetch(
+        new Request("https://host-providers.example.com/v1/actions/customgreet.greet", {
+          method: "POST",
+          headers: { "authorization": "Bearer host-token", "content-type": "application/json" },
+          body: JSON.stringify({ input: { name: "Ada" } }),
+        }),
+        env,
+        createExecutionContext(),
+      );
+    try {
+      // Both first uses start while the load is still pending and share it.
+      const first = execute();
+      await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+      const second = execute();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(load).toHaveBeenCalledTimes(1);
+      release();
+      expect((await Promise.all([first, second])).map((response) => response.status)).toEqual([200, 200]);
+      expect((await execute()).status).toBe(200);
+      expect(load).toHaveBeenCalledTimes(1);
+    } finally {
+      binding.close();
+    }
+  });
+});
+
 function createEnv(): CloudflareEnv {
   return {
     DB: new EmptyMarketplaceD1Database(),
@@ -412,6 +692,10 @@ class UnusedR2Bucket implements R2BucketBinding {
   async delete(): Promise<void> {
     throw new Error("Unexpected R2 delete");
   }
+
+  async list(): Promise<{ objects: { key: string }[]; truncated: boolean }> {
+    throw new Error("Unexpected R2 list");
+  }
 }
 
 class MemoryKVNamespace implements KVNamespaceBinding {
@@ -439,6 +723,14 @@ class MemoryKVNamespace implements KVNamespaceBinding {
     this.store.delete(key);
   }
 
+  async list(options?: { prefix?: string }) {
+    const prefix = options?.prefix ?? "";
+    return {
+      keys: [...this.store.keys()].filter((name) => name.startsWith(prefix)).map((name) => ({ name })),
+      list_complete: true,
+    };
+  }
+
   entry(key: string): { bytes: ArrayBuffer; expirationTtl?: number } | undefined {
     return this.store.get(key);
   }
@@ -462,6 +754,14 @@ class MemoryR2Bucket implements R2BucketBinding {
 
   async delete(key: string): Promise<void> {
     this.objects.delete(key);
+  }
+
+  async list(options?: { prefix?: string }) {
+    const prefix = options?.prefix ?? "";
+    return {
+      objects: [...this.objects.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })),
+      truncated: false,
+    };
   }
 
   stored(key: string): MemoryR2Object | undefined {

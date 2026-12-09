@@ -20,10 +20,10 @@ type JotformQueryValue = string | number | undefined;
 type JotformActionHandler = (input: Record<string, unknown>, context: ApiKeyProviderContext) => Promise<unknown>;
 
 interface JotformEnvelope {
-  responseCode?: unknown;
-  message?: unknown;
-  content?: unknown;
-  resultSet?: unknown;
+  "responseCode"?: unknown;
+  "message"?: unknown;
+  "content"?: unknown;
+  "resultSet"?: unknown;
   "limit-left"?: unknown;
 }
 
@@ -245,8 +245,8 @@ async function requestJotformEnvelope(input: JotformRequestInput): Promise<Jotfo
   }
 
   const headers = new Headers({
-    accept: "application/json",
-    APIKEY: input.apiKey,
+    "accept": "application/json",
+    "APIKEY": input.apiKey,
     "user-agent": providerUserAgent,
   });
   if (input.body) {
@@ -663,6 +663,10 @@ function isScalarSubmissionValue(value: unknown): value is string | number | boo
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
 
+import type { IntegrationDefinition } from "../../triggers/common/integration.ts";
+
+import { jotformSubmission } from "./trigger-on-submission.ts";
+
 function requireProviderRecord(value: unknown, label: string): Record<string, unknown> {
   const record = optionalRecord(value);
   if (!record) {
@@ -670,3 +674,5 @@ function requireProviderRecord(value: unknown, label: string): Record<string, un
   }
   return record;
 }
+
+export const triggers: readonly IntegrationDefinition[] = [jotformSubmission];

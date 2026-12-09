@@ -21,6 +21,7 @@ import { CustomMcpCatalog } from "../custom-mcp/catalog.ts";
 import { CustomMcpLoader } from "../custom-mcp/loader.ts";
 import { CustomMcpService } from "../custom-mcp/service.ts";
 import { MarketplaceService } from "../marketplace/marketplace-service.ts";
+import { readOAuthClientEnvironment } from "../oauth/oauth-client-config-environment.ts";
 import { OAuthClientConfigService } from "../oauth/oauth-client-config-service.ts";
 import { OAuthCredentialRefreshService } from "../oauth/oauth-credential-refresh-service.ts";
 import { OAuthFlowService } from "../oauth/oauth-flow-service.ts";
@@ -34,6 +35,7 @@ import { TriggerRunner } from "../triggers/trigger-runner.ts";
 import { ActionRunner } from "./actions/action-runner.ts";
 import { normalizeOAuthResultOrigins } from "./api/oauth-completion-page.ts";
 import { ConnectServer } from "./connect-server.ts";
+import { assertNoCustomMcpOverlap } from "./custom-providers.ts";
 import { protectedResourceChallenge } from "./oauth/as-metadata.ts";
 import { resolveOAuthServerConfig } from "./oauth/config.ts";
 import { resolveOAuthAccessToken } from "./oauth/token-endpoint.ts";
@@ -42,6 +44,8 @@ import { RuntimeTokenService } from "./storage/runtime-token-service.ts";
 export interface ConnectAppOptions {
   network?: ProviderNetworkPolicy;
   catalog: CatalogStore;
+  /** Services registered through `customProviders`; a stored custom MCP provider must not reuse one. */
+  customProviderServices?: readonly string[];
   providerLoader: IProviderLoader;
   providerHttpDispatch?: ProviderHttpDispatchOptions;
   runtimeDatabase: RuntimeDatabase;
@@ -64,6 +68,11 @@ export interface ConnectAppOptions {
    */
   trustProxyHeaders?: boolean;
   allowedCustomOAuth?: string[];
+  /**
+   * Variables to read `OAUTH_<SERVICE>_*` application OAuth clients from, such as the
+   * Worker env. Only services of `catalog` qualify, so a stored custom MCP server keeps its own client.
+   */
+  oauthClientEnvironment?: object;
   verifyRuntimeJwt?: RuntimeJwtVerifier;
   connectionEvents?: ConnectionEventDispatcher;
   actionPolicy?: ActionPolicyService;
@@ -87,6 +96,7 @@ export interface ConnectApp {
 }
 
 export async function createConnectApp(options: ConnectAppOptions): Promise<ConnectApp> {
+  await assertNoCustomMcpOverlap(options.runtimeDatabase.customMcpStore, options.customProviderServices ?? []);
   const catalog = new CustomMcpCatalog(options.catalog, options.runtimeDatabase.customMcpStore);
   await catalog.refresh();
   const providerLoader = new CustomMcpLoader(options.providerLoader, catalog);
@@ -149,6 +159,7 @@ export async function createConnectApp(options: ConnectAppOptions): Promise<Conn
     origin: options.publicOrigin,
     store: options.runtimeDatabase.oauthClientConfigStore,
     isCustomClientConfigAvailable: (service) => options.secretCodec.encrypted && isCustomClientConfigAllowed(service),
+    environmentClients: readOAuthClientEnvironment(options.oauthClientEnvironment ?? {}, options.catalog.providers),
   });
   const customMcp = new CustomMcpService({
     catalog,
@@ -194,6 +205,7 @@ export async function createConnectApp(options: ConnectAppOptions): Promise<Conn
     providerHttpDispatch: options.providerHttpDispatch,
     store: options.runtimeDatabase.triggerStore,
     runner: triggers,
+    connections,
     tokens: options.runtimeDatabase.runtimeTokenStore,
     runtimePolicy: options.runtimeDatabase.runtimePolicyStore,
     deploymentPolicy: options.actionPolicy ?? new ExecutionPolicyService(),

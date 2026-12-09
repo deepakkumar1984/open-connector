@@ -22,7 +22,8 @@ import {
   withProviderHttpDispatchResult,
 } from "../../providers/provider-runtime.ts";
 import { SaasError, saasExecutionFailureKind } from "../../saas/saas-client.ts";
-import { safeRunLogError, summarizeForRunLog } from "./run-log-summary.ts";
+import { bindTransitFilesToScope } from "../files/transit-file-store.ts";
+import { createRunLogRedaction, safeRunLogError, summarizeForRunLog } from "./run-log-summary.ts";
 
 export interface ActionRunnerOptions extends RuntimeExecutionOptions {
   catalog: CatalogStore;
@@ -38,11 +39,18 @@ export interface ActionRunnerOptions extends RuntimeExecutionOptions {
 export interface RunActionInput {
   actionId: string;
   input: unknown;
+  /**
+   * Validated RFC 6901 JSON Pointers into `input` whose values the run log entry hides. The action
+   * receives `input` unchanged and never sees this list.
+   */
+  redactInputPaths?: readonly string[];
   caller: RunLogCaller;
   connectionName?: string;
   connectionId?: string;
   policy: ActionPolicySnapshot;
   runtimeTokenId?: string;
+  /** Scope of the calling runtime token; stored with the run so it can be listed and purged per scope. */
+  scope?: string;
   signal?: AbortSignal;
 }
 
@@ -99,6 +107,9 @@ export class ActionRunner {
       requestId: getExecutionTimings()?.requestId,
     };
     this.options.logger?.info(logContext, "action run started");
+    // Resolve and summarize input before the action runs: an executor may change the input object it receives.
+    const redaction = createRunLogRedaction(input.input, input.redactInputPaths);
+    const inputSummary = summarizeForRunLog(input.input, redaction.input);
     const startedAtMs = Date.now();
     const startedAt = new Date(startedAtMs).toISOString();
     let policy: ActionPolicyDecision = input.policy.evaluate(action);
@@ -179,6 +190,7 @@ export class ActionRunner {
           this.createExecutionContext(
             async (service) => (connection?.kind === "local" ? connection.getCredential(service) : undefined),
             input.signal,
+            input.scope,
           ),
         );
         if (input.signal?.aborted) {
@@ -225,9 +237,10 @@ export class ActionRunner {
       connectionId: connection?.summary?.id,
       connectionProfile: connection?.summary?.profile,
       runtimeTokenId: input.runtimeTokenId,
+      ...(input.scope === undefined ? {} : { scope: input.scope }),
       policy,
-      inputSummary: summarizeForRunLog(input.input),
-      outputSummary: result.ok ? summarizeForRunLog(result.output) : undefined,
+      inputSummary,
+      outputSummary: result.ok ? summarizeForRunLog(result.output, redaction.output) : undefined,
       ...auditError,
     };
 
@@ -279,9 +292,14 @@ export class ActionRunner {
     return this.options.runs.get(id);
   }
 
+  deleteRunsByScope(scope: string): Promise<number> {
+    return this.options.runs.deleteByScope(scope);
+  }
+
   private createExecutionContext(
     getCredential: ExecutionContext["getCredential"],
     signal: AbortSignal | undefined,
+    scope: string | undefined,
   ): ExecutionContext {
     const context: ExecutionContext = {
       getCredential,
@@ -289,7 +307,8 @@ export class ActionRunner {
       logger: this.options.logger,
     };
     if (this.options.transitFiles) {
-      context.transitFiles = this.options.transitFiles;
+      // Files an executor creates carry the caller's scope, and it can read back only files of that scope.
+      context.transitFiles = bindTransitFilesToScope(this.options.transitFiles, scope);
     }
     return context;
   }

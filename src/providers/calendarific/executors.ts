@@ -122,7 +122,7 @@ async function requestCalendarificJson(input: {
     const response = await input.context.fetcher(buildCalendarificUrl(input.path, input.context.apiKey, input.params), {
       method: "GET",
       headers: {
-        accept: "application/json",
+        "accept": "application/json",
         "user-agent": providerUserAgent,
       },
       signal,
@@ -278,7 +278,7 @@ function normalizeHolidayList(value: unknown): Array<Record<string, unknown>> {
           },
         },
         type: holidayTypes,
-        primaryType: holidayTypes[0] ?? null,
+        primaryType: optionalString(item.primary_type) ?? holidayTypes[0] ?? null,
         locations: optionalString(item.locations) ?? null,
         states: optionalString(item.states) ?? null,
         uuid: optionalString(item.uuid) ?? null,

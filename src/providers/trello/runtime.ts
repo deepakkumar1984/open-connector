@@ -1,19 +1,37 @@
-import type { CredentialValidationResult } from "../../core/types.ts";
+import type { CredentialValidationResult, ResolvedCredential, TransitFileWriter } from "../../core/types.ts";
 import type { ProviderActionHandlers } from "../provider-executors.ts";
 
-import { compactObject, objectArray, optionalBoolean, optionalRecord, optionalString } from "../../core/cast.ts";
+import { encodeRfc3986 } from "../../core/aws-sigv4.ts";
+import {
+  compactObject,
+  objectArray,
+  optionalBoolean,
+  optionalRawString,
+  optionalRecord,
+  optionalString,
+  optionalStringArray,
+} from "../../core/cast.ts";
+import { encodePathSegment, storeResponseInTransit } from "../../core/request.ts";
 import {
   ProviderRequestError,
+  providerInputError,
   providerResponseError,
   providerUserAgent,
+  readProviderErrorTextBody,
   requiredResponseRecord,
+  runProviderRequest,
 } from "../provider-runtime.ts";
 
-export const trelloApiBaseUrl: string = "https://api.trello.com/1";
+const trelloApiBaseUrl = "https://api.trello.com/1";
+const trelloOAuthApiBaseUrl = "https://trello.com/1";
+
+export type TrelloAuth =
+  | { type: "key"; apiKey: string; apiToken: string }
+  | { type: "bearer"; accessToken: string; tokenType: string };
 
 export interface TrelloActionContext {
-  apiKey: string;
-  apiToken: string;
+  transitFiles?: TransitFileWriter;
+  auth: TrelloAuth;
   fetcher: typeof fetch;
   signal?: AbortSignal;
 }
@@ -21,7 +39,8 @@ export interface TrelloActionContext {
 type TrelloActionHandler = (input: Record<string, unknown>, context: TrelloActionContext) => Promise<unknown>;
 
 type TrelloRequestInput = {
-  credential: Pick<TrelloActionContext, "apiKey" | "apiToken">;
+  signal?: AbortSignal;
+  credential: Pick<TrelloActionContext, "auth">;
   fetcher: typeof fetch;
   method?: "DELETE" | "GET" | "POST" | "PUT";
   path: string;
@@ -32,7 +51,18 @@ type TrelloRequestInput = {
 
 const defaultMemberFields = ["id", "username", "fullName"];
 const defaultBoardFields = ["name", "desc", "url", "shortUrl", "closed"];
-const defaultCardFields = ["name", "desc", "url", "shortUrl", "closed", "due", "dueComplete", "idBoard", "idList"];
+const defaultCardFields = [
+  "name",
+  "desc",
+  "url",
+  "shortUrl",
+  "closed",
+  "due",
+  "dueComplete",
+  "idBoard",
+  "idList",
+  "idMembers",
+];
 
 export const trelloActionHandlers: ProviderActionHandlers<"trello", TrelloActionHandler> = {
   async get_member(input, context) {
@@ -293,6 +323,21 @@ export const trelloActionHandlers: ProviderActionHandlers<"trello", TrelloAction
       action: normalizeAction(action),
     };
   },
+  async list_card_activity(input, context) {
+    const cardId = readRequiredString(input.cardId, "cardId");
+    const payload = await trelloRequest<unknown>({
+      credential: context,
+      fetcher: context.fetcher,
+      path: `/cards/${encodeURIComponent(cardId)}/actions`,
+      query: [
+        ["filter", "all"],
+        ["limit", readOptionalInteger(input.limit, "limit") ?? 50],
+        ["before", readOptionalString(input.before)],
+      ],
+      phase: "execute",
+    });
+    return { actions: objectArray(payload, "Trello card activity", providerResponseError) };
+  },
   async list_card_comments(input, context) {
     const cardId = readRequiredString(input.cardId, "cardId");
     const comments = await trelloRequest<unknown[]>({
@@ -428,6 +473,55 @@ export const trelloActionHandlers: ProviderActionHandlers<"trello", TrelloAction
       card: normalizeCard(card),
     };
   },
+  async list_card_attachments(input, context) {
+    const cardId = readRequiredString(input.cardId, "cardId");
+    const payload = await trelloRequest<unknown>({
+      credential: context,
+      fetcher: context.fetcher,
+      signal: context.signal,
+      path: `/cards/${encodePathSegment(cardId)}/attachments`,
+      phase: "execute",
+    });
+    return { attachments: objectArray(payload, "Trello attachments", providerResponseError).map(normalizeAttachment) };
+  },
+  async get_card_attachment(input, context) {
+    return { attachment: await getCardAttachment(cardAttachmentPath(input), context) };
+  },
+  async download_card_attachment(input, context) {
+    const { transitFiles } = context;
+    if (!transitFiles) throw providerInputError("Trello attachment downloads require transit file storage.");
+    const path = cardAttachmentPath(input);
+    return runProviderRequest({ label: "Trello attachment download", signal: context.signal }, async (signal) => {
+      const attachment = await getCardAttachment(path, context, signal);
+      if (attachment.isUpload === false)
+        throw providerInputError("This attachment is an external link. Read its URL with get_card_attachment.");
+      const name = attachment.fileName;
+      if (attachment.isUpload !== true || !name || name === "." || name === ".." || /[/\\]/u.test(name)) {
+        throw providerResponseError("Trello did not return a valid uploaded filename.");
+      }
+      const url = `${trelloBaseUrl(context.auth)}${path}/download/${encodePathSegment(name)}`;
+      const response = await context.fetcher(url, {
+        headers: { "authorization": trelloAuthorization(context.auth), "user-agent": providerUserAgent },
+        signal,
+      });
+      if (!response.ok) {
+        const message = await readProviderErrorTextBody(response, "Trello attachment download", signal);
+        throw new ProviderRequestError(
+          response.status,
+          message || `Trello attachment download failed with HTTP ${response.status}`,
+          undefined,
+          trelloResponseErrorCode(context.auth, response.status, message),
+        );
+      }
+      return storeResponseInTransit(response, transitFiles, {
+        name,
+        mimeType: attachment.mimeType ?? response.headers.get("content-type") ?? "application/octet-stream",
+        fieldName: name,
+        createError: (message) => new ProviderRequestError(413, message),
+        signal,
+      });
+    });
+  },
   async add_card_attachment_url(input, context) {
     const cardId = readRequiredString(input.cardId, "cardId");
     const attachment = await trelloRequest<Record<string, unknown>>({
@@ -469,11 +563,28 @@ export const trelloActionHandlers: ProviderActionHandlers<"trello", TrelloAction
   },
 };
 
-export async function validateTrelloCredential(
+export function validateTrelloCredential(
   input: { values: Record<string, string> },
   options: { fetcher: typeof fetch; signal?: AbortSignal },
 ): Promise<CredentialValidationResult> {
-  const credential = resolveTrelloCredential(input.values);
+  return validateTrelloAuth(resolveTrelloCredential(input.values), options);
+}
+
+export function validateTrelloOAuthCredential(
+  input: Extract<ResolvedCredential, { authType: "oauth2" }>,
+  options: { fetcher: typeof fetch; signal?: AbortSignal },
+): Promise<CredentialValidationResult> {
+  return validateTrelloAuth({ auth: trelloBearerAuth(input) }, options);
+}
+
+export function trelloBearerAuth(credential: { accessToken: string; tokenType: string }): TrelloAuth {
+  return { type: "bearer", accessToken: credential.accessToken, tokenType: credential.tokenType };
+}
+
+async function validateTrelloAuth(
+  credential: Pick<TrelloActionContext, "auth">,
+  options: { fetcher: typeof fetch; signal?: AbortSignal },
+): Promise<CredentialValidationResult> {
   const member = await trelloRequest<Record<string, unknown>>({
     credential,
     fetcher: options.fetcher,
@@ -492,7 +603,7 @@ export async function validateTrelloCredential(
       displayName: fullName ?? fallbackLabel,
     },
     metadata: compactObject({
-      apiBaseUrl: trelloApiBaseUrl,
+      apiBaseUrl: trelloBaseUrl(credential.auth),
       memberId,
       username,
       validationEndpoint: "/members/me",
@@ -500,19 +611,27 @@ export async function validateTrelloCredential(
   };
 }
 
-function resolveTrelloCredential(
-  input: Record<string, string | undefined>,
-): Pick<TrelloActionContext, "apiKey" | "apiToken"> {
+function resolveTrelloCredential(input: Record<string, string | undefined>): Pick<TrelloActionContext, "auth"> {
   return {
-    apiKey: readRequiredString(input.apiKey, "apiKey"),
-    apiToken: readRequiredString(input.apiToken, "apiToken"),
+    auth: {
+      type: "key",
+      apiKey: readRequiredString(input.apiKey, "apiKey"),
+      apiToken: readRequiredString(input.apiToken, "apiToken"),
+    },
   };
 }
 
+export function trelloBaseUrl(auth: TrelloAuth): string {
+  return auth.type === "bearer" ? trelloOAuthApiBaseUrl : trelloApiBaseUrl;
+}
+
 async function trelloRequest<T>(input: TrelloRequestInput): Promise<T> {
-  const url = new URL(`${trelloApiBaseUrl}${input.path}`);
-  url.searchParams.set("key", input.credential.apiKey);
-  url.searchParams.set("token", input.credential.apiToken);
+  const { auth } = input.credential;
+  const url = new URL(`${trelloBaseUrl(auth)}${input.path}`);
+  if (auth.type === "key") {
+    url.searchParams.set("key", auth.apiKey);
+    url.searchParams.set("token", auth.apiToken);
+  }
   for (const [key, value] of input.query ?? []) {
     if (value === undefined || value === null) {
       continue;
@@ -521,10 +640,12 @@ async function trelloRequest<T>(input: TrelloRequestInput): Promise<T> {
   }
 
   const response = await input.fetcher(url.toString(), {
+    signal: input.signal,
     method: input.method ?? "GET",
     headers: {
-      accept: "application/json",
+      "accept": "application/json",
       "user-agent": providerUserAgent,
+      ...(auth.type === "bearer" ? { authorization: `${auth.tokenType} ${auth.accessToken}` } : {}),
       ...(input.body ? { "content-type": "application/json" } : {}),
     },
     ...(input.body ? { body: JSON.stringify(input.body) } : {}),
@@ -547,16 +668,36 @@ async function trelloRequest<T>(input: TrelloRequestInput): Promise<T> {
   }
 
   const message = await readTrelloError(response);
-  if (response.status === 401 || response.status === 403) {
+  if (
+    auth.type === "key" &&
+    input.phase === "validate" &&
+    (response.status === 401 || response.status === 403) &&
+    (message === "invalid key" || message === "invalid token")
+  ) {
     throw new ProviderRequestError(400, normalizeTrelloAuthError(message));
   }
   if (response.status === 429) {
     throw new ProviderRequestError(429, message);
   }
+  const failure = auth.type === "bearer" ? `failed (HTTP ${response.status} from ${url.host})` : "failed";
   throw new ProviderRequestError(
     response.status >= 400 && response.status < 600 ? response.status : 502,
-    `Trello ${input.phase} request failed: ${message}`,
+    `Trello ${input.phase} request ${failure}: ${message}`,
+    undefined,
+    trelloResponseErrorCode(auth, response.status, message),
   );
+}
+
+export function trelloResponseErrorCode(
+  auth: TrelloAuth,
+  status: number,
+  message: string,
+): "authorization_failed" | "provider_error" | undefined {
+  const text = message.trim();
+  if (status === 401 && auth.type === "key" && (text === "invalid key" || text === "invalid token")) {
+    return "authorization_failed";
+  }
+  return status === 401 || status === 403 ? "provider_error" : undefined;
 }
 
 function normalizeTrelloAuthError(message: string) {
@@ -671,6 +812,7 @@ function normalizeCard(payload: Record<string, unknown>) {
     id: readOptionalString(payload.id),
     boardId: readOptionalString(payload.idBoard),
     listId: readOptionalString(payload.idList),
+    memberIds: optionalStringArray(payload.idMembers),
     name: readOptionalString(payload.name),
     description: readOptionalString(payload.desc),
     url: readOptionalString(payload.url),
@@ -708,8 +850,33 @@ function normalizeCheckItem(payload: Record<string, unknown>) {
   });
 }
 
+function cardAttachmentPath(input: Record<string, unknown>): string {
+  const cardId = readRequiredString(input.cardId, "cardId");
+  const attachmentId = readRequiredString(input.attachmentId, "attachmentId");
+  return `/cards/${encodePathSegment(cardId)}/attachments/${encodePathSegment(attachmentId)}`;
+}
+
+async function getCardAttachment(path: string, context: TrelloActionContext, signal = context.signal) {
+  const payload = await trelloRequest<unknown>({
+    credential: context,
+    fetcher: context.fetcher,
+    path,
+    phase: "execute",
+    signal,
+  });
+  return normalizeAttachment(requiredResponseRecord(payload, "Trello attachment"));
+}
+
+export function trelloAuthorization(auth: TrelloAuth): string {
+  if (auth.type === "bearer") return `${auth.tokenType} ${auth.accessToken}`;
+  return `OAuth oauth_consumer_key="${encodeRfc3986(auth.apiKey)}", oauth_token="${encodeRfc3986(auth.apiToken)}"`;
+}
+
 function normalizeAttachment(payload: Record<string, unknown>) {
   return compactObject({
+    fileName: optionalRawString(payload.fileName),
+    mimeType: readOptionalString(payload.mimeType),
+    isUpload: optionalBoolean(payload.isUpload),
     id: readOptionalString(payload.id),
     name: readOptionalString(payload.name),
     url: readOptionalString(payload.url),

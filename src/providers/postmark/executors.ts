@@ -4,7 +4,12 @@ import type { ProviderActionHandlers, ApiKeyProviderContext } from "../provider-
 import { compactObject, optionalInteger, optionalRecord, optionalString } from "../../core/cast.ts";
 import { defineApiKeyProviderExecutors } from "../provider-executors.ts";
 import { defineProviderProxy } from "../provider-proxy.ts";
-import { ProviderRequestError, providerUserAgent, requiredInputString } from "../provider-runtime.ts";
+import {
+  ProviderRequestError,
+  providerUserAgent,
+  requiredInputString,
+  readProviderErrorBody,
+} from "../provider-runtime.ts";
 
 const service = "postmark";
 const postmarkApiBaseUrl = "https://api.postmarkapp.com";
@@ -119,7 +124,7 @@ async function requestPostmarkJson<T = unknown>(input: {
     response = await input.context.fetcher(url, {
       method: input.method ?? "GET",
       headers: {
-        accept: "application/json",
+        "accept": "application/json",
         ...(input.body !== undefined ? { "content-type": "application/json" } : {}),
         "x-postmark-server-token": input.context.apiKey,
         "user-agent": providerUserAgent,
@@ -237,4 +242,18 @@ export const proxy: ProviderProxyExecutor = defineProviderProxy({
   service,
   baseUrl: "https://api.postmarkapp.com",
   auth: { type: "api_key_header", name: "x-postmark-server-token" },
+  async readError(response) {
+    const payload = await readProviderErrorBody(response, "Postmark");
+    return new ProviderRequestError(
+      response.status,
+      optionalString(optionalRecord(payload)?.Message) ?? `Postmark request failed (${response.status})`,
+      payload,
+    );
+  },
 });
+
+import type { IntegrationDefinition } from "../../triggers/common/integration.ts";
+
+import { postmarkEmailEvent } from "./trigger-on-email-event.ts";
+
+export const triggers: readonly IntegrationDefinition[] = [postmarkEmailEvent];

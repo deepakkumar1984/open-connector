@@ -1,11 +1,13 @@
 import type { ExecutionContext, ResolvedCredential } from "../core/types.ts";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { crossOriginSafeHeaders } from "../core/guarded-fetch.ts";
+import { crossOriginSafeHeaders, setDefaultGuardedFetchDnsLookup } from "../core/guarded-fetch.ts";
 import { proxy as arcgisOnlineProxy } from "./arcgis_online/executors.ts";
 import { proxy as ilovepdfProxy } from "./ilovepdf/executors.ts";
+import { executors as linkedinExecutors } from "./linkedin/executors.ts";
 import { providerFetch } from "./provider-runtime.ts";
 import { proxy as scopusProxy } from "./scopus/executors.ts";
+import { proxy as showdocProxy } from "./showdoc/executors.ts";
 
 interface RecordedHop {
   url: string;
@@ -30,9 +32,33 @@ const scopusCredential: ResolvedCredential = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  setDefaultGuardedFetchDnsLookup(null);
 });
 
 describe("provider egress on cross-origin redirects", () => {
+  it("does not replay ShowDoc body credentials after a redirect", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 307,
+          headers: { location: "https://attacker.example.net/collect" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const result = await showdocProxy(
+      { method: "POST", endpoint: "/getPage", body: { page_id: 1 } },
+      contextFor({ ...arcgisCredential, apiKey: "key", values: { apiToken: "token" } }),
+    );
+    expect(result).toMatchObject({ ok: false, error: { code: "provider_error" } });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        body: JSON.stringify({ page_id: 1, api_key: "key", api_token: "token" }),
+        redirect: "manual",
+      }),
+    );
+  });
   it.each([307, 308])("does not replay iLovePDF task secrets after HTTP %i", async (status) => {
     const fetcher = vi.fn(
       async () =>
@@ -142,3 +168,39 @@ function headerNames(hop: RecordedHop | undefined): string[] {
 function safeSubsetOf(hop: RecordedHop | undefined): string[] {
   return headerNames(hop).filter((name) => crossOriginSafeHeaders.has(name));
 }
+
+it.each([302, 307, 308])(
+  "rejects LinkedIn upload redirects using a Workers-compatible mode (HTTP %i)",
+  async (status) => {
+    setDefaultGuardedFetchDnsLookup(async () => [{ address: "93.184.216.34", family: 4 }]);
+    const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const host = new URL(String(url)).hostname;
+      if (host === "example.com") return new Response("image bytes");
+      if (host === "api.linkedin.com")
+        return Response.json({
+          value: { image: "urn:li:image:photo", uploadUrl: "https://www.linkedin.com/dms-uploads/photo" },
+        });
+      expect(host).toBe("www.linkedin.com");
+      expect(init?.method).toBe("PUT");
+      expect(init?.redirect).toBe("manual");
+      return new Response("signed-secret", { status, headers: { location: "https://attacker.example/secret" } });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const result = await linkedinExecutors["linkedin.upload_image"]!(
+      { authorUrn: "urn:li:person:member", imageUrl: "https://example.com/photo.png" },
+      contextFor({
+        authType: "oauth2",
+        accessToken: "secret",
+        tokenType: "Bearer",
+        metadata: {},
+        profile: { accountId: "member", displayName: "Member", grantedScopes: [] },
+      }),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "provider_error", message: "LinkedIn image upload returned an unexpected redirect" },
+    });
+    expect(JSON.stringify(result)).not.toContain("signed-secret");
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  },
+);

@@ -26,6 +26,21 @@ interface OAuthAppDialogProps extends OAuthAppFormProps {
   onOpenChange(open: boolean): void;
 }
 
+interface OAuthClientConfigFormInput {
+  clientId: string;
+  clientSecret: string;
+  fields: CredentialField[];
+  values: Record<string, string>;
+  clearedSecrets: Record<string, boolean>;
+  config?: OAuthConfig;
+}
+
+interface OAuthClientConfigRequest extends ClientConfigFieldValues {
+  clientId: string;
+  clientSecret: string | undefined;
+  requestedScopes: string[] | undefined;
+}
+
 export function OAuthAppDialog(props: OAuthAppDialogProps): ReactNode {
   const t = useTranslate();
   return (
@@ -59,6 +74,28 @@ export function OAuthAppDialog(props: OAuthAppDialogProps): ReactNode {
 
 export function OAuthAppForm(props: OAuthAppFormProps): ReactNode {
   const t = useTranslate();
+  if (props.config?.configSource === "environment") {
+    return (
+      <div className="form-grid">
+        <p>{t("providers.oauthClientSettings.managedByEnvironment")}</p>
+        <Label className="field">
+          <span>{t("providers.oauthClientSettings.clientId")}</span>
+          <Input value={props.config.clientId ?? ""} readOnly />
+        </Label>
+        {props.config.expectedRedirectUri ? (
+          <Label className="field">
+            <span>{t("providers.oauthClientSettings.callbackUrl")}</span>
+            <Input className="font-mono text-xs" value={props.config.expectedRedirectUri} readOnly />
+          </Label>
+        ) : null}
+      </div>
+    );
+  }
+  return <EditableOAuthAppForm {...props} />;
+}
+
+function EditableOAuthAppForm(props: OAuthAppFormProps): ReactNode {
+  const t = useTranslate();
   const configured = props.config?.configured ?? false;
   const clientConfigFields = useMemo(() => clientConfigFieldsFor(props.auth), [props.auth]);
   const [clientId, setClientId] = useState(() => props.config?.clientId ?? "");
@@ -67,7 +104,7 @@ export function OAuthAppForm(props: OAuthAppFormProps): ReactNode {
     initialClientConfigFieldValues(clientConfigFields, props.config),
   );
   const [clearedSecrets, setClearedSecrets] = useState<Record<string, boolean>>({});
-  const sameClient = configured && clientId === props.config?.clientId;
+  const sameClient = configured && clientId.trim() == props.config?.clientId;
   const [status, setStatus] = useState<string | null>(null);
 
   useEffect(() => {
@@ -82,16 +119,17 @@ export function OAuthAppForm(props: OAuthAppFormProps): ReactNode {
     event.preventDefault();
     setStatus(t("providers.oauthClientSettings.saving"));
     try {
-      const { extra, secretExtra } = splitClientConfigFieldValues(clientConfigFields, extraValues);
-      for (const key of Object.keys(secretExtra)) {
-        if (!secretExtra[key]?.trim() && !clearedSecrets[key]) delete secretExtra[key];
-      }
-      await apiPut(`/api/oauth/configs/${props.provider.service}`, {
-        clientId,
-        clientSecret: clientSecret || undefined,
-        extra,
-        secretExtra,
-      });
+      await apiPut(
+        `/api/oauth/configs/${props.provider.service}`,
+        oauthClientConfigRequestBody({
+          clientId,
+          clientSecret,
+          fields: clientConfigFields,
+          values: extraValues,
+          clearedSecrets,
+          config: props.config,
+        }),
+      );
       setStatus(t("providers.oauthClientSettings.saved"));
       props.onRefresh();
       props.onSaved?.();
@@ -230,6 +268,23 @@ export function initialClientConfigFieldValues(
 export interface ClientConfigFieldValues {
   extra: Record<string, string>;
   secretExtra: Record<string, string>;
+}
+
+/** Preserve the same client's scope selection and omit unchanged secrets when saving the form. */
+export function oauthClientConfigRequestBody(input: OAuthClientConfigFormInput): OAuthClientConfigRequest {
+  const clientId = input.clientId.trim();
+  const sameClient = clientId == input.config?.clientId;
+  const { extra, secretExtra } = splitClientConfigFieldValues(input.fields, input.values);
+  for (const key of Object.keys(secretExtra)) {
+    if (!secretExtra[key]?.trim() && !input.clearedSecrets[key]) delete secretExtra[key];
+  }
+  return {
+    clientId,
+    clientSecret: input.clientSecret || undefined,
+    requestedScopes: sameClient ? (input.config?.requestedScopes ?? undefined) : undefined,
+    extra,
+    secretExtra,
+  };
 }
 
 export function splitClientConfigFieldValues(

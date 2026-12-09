@@ -91,6 +91,34 @@ const hrvSummarySchema = s.looseObject("One night of heart rate variability.", {
   status: s.nullableString("The HRV status, such as BALANCED; NONE until Garmin has enough nights to set a baseline."),
 });
 
+const hrvNightSchema = s.looseObject("One night of heart rate variability in detail.", {
+  hrvSummary: hrvSummarySchema,
+  hrvReadings: s.array(
+    "The HRV readings of the night, one every five minutes inside the sleep window, oldest first. Empty when the night has no sleep window.",
+    s.looseObject("One HRV reading.", {
+      hrvValue: s.nullableInteger("The HRV of the five-minute period, in milliseconds."),
+      readingTimeGMT: s.string("The time of the reading in GMT, without an offset, such as 2026-07-01T03:15:00.0."),
+      readingTimeLocal: s.string("The time of the reading on the user's local clock, without an offset."),
+    }),
+  ),
+  startTimestampGMT: s.string("The start of the period the night's HRV covers, in GMT, without an offset."),
+  endTimestampGMT: s.string("The end of the period the night's HRV covers, in GMT, without an offset."),
+  startTimestampLocal: s.string("The start of that period on the user's local clock, without an offset."),
+  endTimestampLocal: s.string("The end of that period on the user's local clock, without an offset."),
+  sleepStartTimestampGMT: s.nullableString(
+    "The start of the sleep window the readings fall in, in GMT, without an offset (not epoch milliseconds as in get_sleep). Null when the night has no sleep window.",
+  ),
+  sleepEndTimestampGMT: s.nullableString(
+    "The end of the sleep window, in GMT, without an offset. Null when the night has no sleep window.",
+  ),
+  sleepStartTimestampLocal: s.nullableString(
+    "The start of the sleep window on the user's local clock. Null when the night has no sleep window.",
+  ),
+  sleepEndTimestampLocal: s.nullableString(
+    "The end of the sleep window on the user's local clock. Null when the night has no sleep window.",
+  ),
+});
+
 const bodyBatteryDaySchema = s.looseObject("One day of Body Battery.", {
   date: s.date("The calendar date of the report."),
   charged: s.nullableInteger("Body Battery charged during the day."),
@@ -107,6 +135,24 @@ const bodyBatteryDaySchema = s.looseObject("One day of Body Battery.", {
   ),
 });
 
+function vo2MaxEstimateSchema(description: string): JsonSchema {
+  return s.nullable(
+    s.looseObject(description, {
+      calendarDate: s.date("The calendar date of the estimate."),
+      vo2MaxValue: s.nullableNumber("VO2 max in mL/kg/min, rounded to a whole number as Garmin Connect shows it."),
+      vo2MaxPreciseValue: s.nullableNumber("VO2 max in mL/kg/min before rounding."),
+      sport: s.nullableString("The sport of the activity the estimate came from, such as RUNNING or CYCLING."),
+      subSport: s.nullableString("The sub-sport of that activity, such as GENERIC or INDOOR_CYCLING."),
+    }),
+  );
+}
+
+const vo2MaxDaySchema = s.looseObject("The VO2 max estimates Garmin holds for one day.", {
+  generic: vo2MaxEstimateSchema("The general VO2 max estimate. Null when Garmin has none for the day."),
+  cycling: vo2MaxEstimateSchema("The cycling VO2 max estimate. Null when Garmin has none for the day."),
+  rowing: vo2MaxEstimateSchema("The rowing VO2 max estimate. Null or absent when Garmin has none for the day."),
+});
+
 const heartRateDaySchema = s.looseObject("One day of heart rate.", {
   calendarDate: s.date("The calendar date of the day."),
   restingHeartRate: s.nullableInteger("The resting heart rate in beats per minute."),
@@ -121,6 +167,45 @@ const heartRateDaySchema = s.looseObject("One day of heart rate.", {
   ),
 });
 
+const wellnessActivityMeasurementSchema = s.looseObject("One measurement taken during a wellness activity.", {
+  summaryType: s.string(
+    "The measurement: HEART_RATE, WRIST_HEART_RATE, STRESS, RESPIRATION, SPO2, or RMSSD_HRV and SDRR_HRV for heart rate variability.",
+  ),
+  minValue: s.nullableNumber("The lowest value. Absent for the heart rate variability measurements."),
+  maxValue: s.nullableNumber("The highest value. Absent for the heart rate variability measurements."),
+  avgValue: s.nullableNumber("The average value."),
+});
+
+const wellnessActivitySchema = s.looseObject(
+  "One wellness activity. A Health Snapshot, which records heart rate, heart rate variability, stress, respiration and pulse oximetry while the user holds still for two minutes, has the type HEALTH_MONITORING.",
+  {
+    activityUuid: s.looseObject("The identifier of the wellness activity.", {
+      uuid: s.uuid("The wellness activity UUID."),
+    }),
+    calendarDate: s.date("The calendar date of the wellness activity."),
+    activityName: s.nullableString("The name Garmin gave the activity, such as Health Snapshot - Evening."),
+    wellnessActivityType: s.nullableString("The type of wellness activity: HEALTH_MONITORING or UNKNOWN."),
+    notes: s.nullableString("Notes the user added to the activity."),
+    startTimestampGMT: s.string("The start time in GMT, without an offset, such as 2026-03-15T16:59:23.0."),
+    endTimestampGMT: s.string("The end time in GMT, without an offset, such as 2026-03-15T17:01:23.145."),
+    startTimestampLocal: s.string("The start time on the user's local clock, without an offset."),
+    endTimestampLocal: s.string("The end time on the user's local clock, without an offset."),
+    summaryTypeDataList: s.array(
+      "One summary per measurement taken: the lowest, highest and average value, or only the average for heart rate variability.",
+      wellnessActivityMeasurementSchema,
+    ),
+    timeInZoneList: s.array(
+      "The time spent in each heart rate zone during the activity.",
+      s.looseObject("The time spent in one heart rate zone.", {
+        zoneNumber: s.integer("The zone number; zone 0 is below zone 1."),
+        millisInZone: s.integer("The time spent in the zone, in milliseconds."),
+        zoneLowBoundary: s.integer("The lowest heart rate of the zone, in beats per minute."),
+      }),
+    ),
+    deviceMetaData: s.unknown("The device that recorded the activity."),
+  },
+);
+
 const heartRateZoneSchema = s.looseObject("The heart rate zones for one sport.", {
   sport: s.string("The sport the zones apply to; DEFAULT applies to every sport without zones of its own."),
   trainingMethod: s.string("How the zones are set, such as HR_MAX for percentages of the maximum heart rate."),
@@ -133,6 +218,41 @@ const heartRateZoneSchema = s.looseObject("The heart rate zones for one sport.",
   restingHeartRateUsed: s.nullableInteger("The resting heart rate the zones are built on."),
   lactateThresholdHeartRateUsed: s.nullableInteger("The lactate threshold heart rate the zones are built on."),
 });
+
+const fitnessAgeComponentSchema = s.looseObject("One input to the fitness age.", {
+  value: s.nullableNumber("The user's current value. Absent when the input is stale."),
+  targetValue: s.nullableNumber("The value that would give the best possible fitness age."),
+  improvementValue: s.nullableNumber("The difference between the current value and the target."),
+  potentialAge: s.nullableNumber("The fitness age the user would have on reaching the target for this input."),
+  priority: s.nullableNumber("The relative priority Garmin gives this input."),
+  stale: s.nullableBoolean("Whether the input is out of date and may not reflect the user's current state."),
+  staleInputs: s.array(
+    "The measurements that are out of date, such as RHR or WEIGHT. Present only when the input is stale.",
+    s.string("One stale measurement."),
+  ),
+  lastMeasurementDate: s.nullableString("The last date the input was measured, when Garmin reports it."),
+  numOfWeeksForIm: s.nullableInteger("The number of weeks of intensity minutes behind a vigorous activity input."),
+});
+
+const fitnessAgeSchema = s.looseObject(
+  "The latest fitness age Garmin holds as of the requested date. Without one, Garmin returns only chronologicalAge, components and lastUpdated, or only invalidReason.",
+  {
+    fitnessAge: s.nullableNumber("The fitness age in years. Absent when Garmin holds no fitness age as of the date."),
+    chronologicalAge: s.nullableInteger("The user's age in years on the lastUpdated date."),
+    achievableFitnessAge: s.nullableNumber("The best fitness age the user can reach, as Garmin estimates it."),
+    previousFitnessAge: s.nullableNumber("The fitness age before the latest update."),
+    components: s.record(
+      "The inputs the fitness age is based on, keyed by name, such as vigorousDaysAvg, vigorousMinutesAvg, rhr (resting heart rate) and bmi.",
+      fitnessAgeComponentSchema,
+    ),
+    lastUpdated: s.nullableString(
+      "When Garmin last calculated the fitness age, such as 2026-11-09T00:00:00.0; the requested date when there is no fitness age.",
+    ),
+    invalidReason: s.nullableString(
+      "Why Garmin cannot give the user a fitness age, such as USER_UNDER_AGE or USER_EMPTY_AGE. Present only then.",
+    ),
+  },
+);
 
 /**
  * Public Garmin Connect action catalog. Every action reads the authenticated
@@ -261,6 +381,16 @@ export const garminConnectActions: ActionDefinition[] = [
     }),
   }),
   defineProviderAction(service, {
+    name: "get_hrv",
+    operationType: "read",
+    description:
+      "Get one night of heart rate variability in detail: the summary that list_hrv_summaries returns plus the HRV readings taken every five minutes during sleep. The night is the one ending on the date. A night can have a summary but no readings when Garmin recorded no sleep window for it.",
+    inputSchema: calendarDateInputSchema,
+    outputSchema: s.object("The HRV night returned by Garmin Connect.", {
+      hrv: s.nullable(hrvNightSchema),
+    }),
+  }),
+  defineProviderAction(service, {
     name: "list_body_battery",
     operationType: "read",
     description: `List Body Battery for a range of days: the energy charged and drained and the readings through each day. The range may span at most ${garminConnectMaxRangeDays.bodyBattery} days.`,
@@ -282,12 +412,43 @@ export const garminConnectActions: ActionDefinition[] = [
     }),
   }),
   defineProviderAction(service, {
+    name: "list_vo2_max",
+    operationType: "read",
+    description: `List the user's VO2 max estimates for a range of days: the general estimate and the cycling and rowing estimates, each with the sport of the activity it came from. Garmin lists only days that have an estimate. The range may span at most ${garminConnectMaxRangeDays.vo2Max} days.`,
+    inputSchema: s.object(
+      "The inclusive range of days to read.",
+      {
+        startDate: s.date("The first calendar date to include, in YYYY-MM-DD, on the user's local calendar."),
+        endDate: s.date(
+          `The last calendar date to include, in YYYY-MM-DD. It must not be before startDate. The range may span at most ${garminConnectMaxRangeDays.vo2Max} days, both ends included.`,
+        ),
+        sport: s.string(
+          "Only estimates from activities of this sport, such as RUNNING or CYCLING, as named in the Garmin FIT SDK. One sport per request.",
+        ),
+      },
+      { required: ["startDate", "endDate"] },
+    ),
+    outputSchema: s.object("The VO2 max estimates returned by Garmin Connect.", {
+      days: s.array("One entry per day that has an estimate; each estimate carries its calendarDate.", vo2MaxDaySchema),
+    }),
+  }),
+  defineProviderAction(service, {
     name: "get_heart_rate",
     operationType: "read",
     description: "Get one day of heart rate: resting, minimum and maximum heart rate and the readings through the day.",
     inputSchema: calendarDateInputSchema,
     outputSchema: s.object("The heart rate day returned by Garmin Connect.", {
       heartRate: s.nullable(heartRateDaySchema),
+    }),
+  }),
+  defineProviderAction(service, {
+    name: "list_wellness_activities",
+    operationType: "read",
+    description:
+      "List the user's wellness activities for a range of days, such as Health Snapshot sessions, with a summary of each measurement taken (heart rate, stress, respiration, heart rate variability and, when recorded, pulse oximetry) and the time spent in each heart rate zone.",
+    inputSchema: dateRangeInputSchema(),
+    outputSchema: s.object("The wellness activities returned by Garmin Connect.", {
+      activities: s.array("One entry per wellness activity.", wellnessActivitySchema),
     }),
   }),
   defineProviderAction(service, {
@@ -316,6 +477,16 @@ export const garminConnectActions: ActionDefinition[] = [
     inputSchema: s.object("No input parameters are required for this action.", {}),
     outputSchema: s.object("The heart rate zones returned by Garmin Connect.", {
       zones: s.array("One zone set per sport.", heartRateZoneSchema),
+    }),
+  }),
+  defineProviderAction(service, {
+    name: "get_fitness_age",
+    operationType: "read",
+    description:
+      "Get the latest Garmin fitness age calculated on or before a date: the fitness age, the best fitness age within reach, the user's age when it was calculated, and the inputs it is based on (vigorous activity, resting heart rate, and BMI or body fat), each with its current value and, where Garmin sets one, a target.",
+    inputSchema: calendarDateInputSchema,
+    outputSchema: s.object("The fitness age returned by Garmin Connect.", {
+      fitnessAge: fitnessAgeSchema,
     }),
   }),
 ];

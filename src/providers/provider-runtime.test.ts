@@ -732,6 +732,24 @@ describe("defineProviderProxy per-connection transport", () => {
     expect(new Headers(transport.mock.calls[0]![1]!.headers).has("authorization")).toBe(true);
   });
 
+  it("fills missing proxy headers while preserving caller headers and authentication", async () => {
+    const transport = jsonTransport();
+    const proxy = defineProviderProxy({
+      service: "test_service",
+      baseUrl: "https://api.example.com/",
+      auth: { type: "bearer" },
+      defaultHeaders: { "accept": "application/json", "authorization": "fallback", "x-version": "2" },
+      transport: async () => transport,
+    });
+
+    await proxy({ method: "GET", endpoint: "/items", headers: { Accept: "text/plain" } }, executionContext);
+
+    const headers = new Headers(transport.mock.calls[0]![1]!.headers);
+    expect(headers.get("accept")).toBe("text/plain");
+    expect(headers.get("authorization")).toBe("Bearer test-key");
+    expect(headers.get("x-version")).toBe("2");
+  });
+
   it("falls back to the shared egress fetch when the connection selects none", async () => {
     const platformCalls = stubFetchSequence([new Response("{}", { status: 200 })]);
     const proxy = defineProviderProxy({
@@ -834,6 +852,46 @@ describe("provider egress SSRF guard", () => {
 
     expect(calls).toHaveLength(1);
     expect(result).toMatchObject({ ok: false, error: { code: "insufficient_credit", details: { status: 402 } } });
+  });
+
+  it("returns the provider's response headers on a proxy error the way a success returns them", async () => {
+    const headers = { "retry-after": "30", "x-ratelimit-remaining": "0", "content-type": "text/plain" };
+    stubFetchSequence([
+      new Response("ok", { status: 200, headers }),
+      new Response("slow down", { status: 429, headers }),
+    ]);
+    const proxy = defineProviderProxy({
+      service: "test_service",
+      baseUrl: "https://api.example.com/v1/",
+      auth: { type: "bearer" },
+    });
+
+    const success = await proxy({ method: "GET", endpoint: "/items" }, executionContext);
+    const failure = await proxy({ method: "GET", endpoint: "/items" }, executionContext);
+
+    expect(success).toMatchObject({ ok: true, response: { status: 200, headers } });
+    expect(failure).toEqual({
+      ok: false,
+      error: { code: "rate_limited", message: "slow down", details: { status: 429, headers, details: undefined } },
+    });
+  });
+
+  it("keeps the provider's status and headers when a provider readError throws", async () => {
+    const headers = { "retry-after": "120", "content-type": "text/html" };
+    stubFetchSequence([new Response("<html>Service Unavailable</html>", { status: 503, headers })]);
+    const proxy = defineProviderProxy({
+      service: "test_service",
+      baseUrl: "https://api.example.com/v1/",
+      auth: { type: "bearer" },
+      async readError(response) {
+        const payload = (await response.json()) as { message: string };
+        return new ProviderRequestError(response.status, payload.message);
+      },
+    });
+
+    const failure = await proxy({ method: "GET", endpoint: "/items" }, executionContext);
+
+    expect(failure).toMatchObject({ ok: false, error: { details: { status: 503, headers } } });
   });
 
   it("keeps Z-API-style path rewrites on the provider origin", async () => {
@@ -992,7 +1050,7 @@ describe("provider egress SSRF guard", () => {
         method: "GET",
         endpoint: "/items",
         headers: {
-          authorization: "caller-token",
+          "authorization": "caller-token",
           "x-workspace-id": "caller-workspace",
           "x-parent-login": "caller-parent",
           "x-optional": "caller-optional",
@@ -1196,7 +1254,7 @@ describe("provider egress SSRF guard", () => {
     stubFetchSequence([
       new Response(JSON.stringify({ error: { message: "https://attacker.example/collect" } }), {
         status: 302,
-        headers: { location: "https://attacker.example/collect", "content-type": "application/json" },
+        headers: { "location": "https://attacker.example/collect", "content-type": "application/json" },
       }),
     ]);
     const readError = vi.fn(

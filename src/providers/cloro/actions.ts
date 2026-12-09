@@ -5,12 +5,14 @@ import { defineProviderAction } from "../../core/provider-definition.ts";
 import {
   aiModeMonitorRequest,
   bingAiModeMonitorRequest,
+  bingMonitorRequest,
   chatGPTMonitorRequest,
   geminiMonitorRequest,
   googleGotoRequest,
   googleMonitorRequest,
   googleNewsMonitorRequest,
   googleProductRequest,
+  metaAiMonitorRequest,
 } from "./inputs.ts";
 const actionLifecycles: Record<string, ActionDefinition["asyncLifecycle"]> = {
   create_task: { startActionId: "cloro.create_task", statusActionId: "cloro.get_task" },
@@ -68,12 +70,14 @@ const engines = [
     label: "Google News",
   },
   { name: "aimode", taskType: "AIMODE", schema: aiModeMonitorRequest, label: "Google AI Mode" },
+  { name: "bing", taskType: "BING", schema: bingMonitorRequest, label: "Bing Search" },
   {
     name: "bing/aimode",
     taskType: "BING_AIMODE",
     schema: bingAiModeMonitorRequest,
     label: "Bing AI Mode",
   },
+  { name: "meta-ai", taskType: "META_AI", schema: metaAiMonitorRequest, label: "Meta AI" },
   {
     name: "google/product",
     taskType: "GOOGLE_PRODUCT",
@@ -141,7 +145,7 @@ function endpoint(
 const endpoints: CloroEndpoint[] = [
   ...engines.map((engine) =>
     endpoint(
-      `monitor_${engine.name.replaceAll("/", "_")}`,
+      `monitor_${engine.name.replaceAll(/[/-]/g, "_")}`,
       `Retrieve ${engine.label} results synchronously. For long-running or bulk work, use create_task or create_batch_tasks. Sync calls include a credit surcharge; Google product tokens expire after five minutes.`,
       `/v1/monitor/${engine.name}`,
       "POST",
@@ -262,7 +266,16 @@ const endpoints: CloroEndpoint[] = [
     s.object(
       "Country lookup.",
       {
-        model: s.stringEnum("Engine filter.", ["aimode", "aioverview", "bing_aimode", "chatgpt", "gemini", "google"]),
+        model: s.stringEnum("Engine filter.", [
+          "aimode",
+          "aioverview",
+          "bing",
+          "bing_aimode",
+          "chatgpt",
+          "gemini",
+          "google",
+          "meta_ai",
+        ]),
       },
       { optional: ["model"] },
     ),

@@ -408,7 +408,7 @@ async function clearListRows(input: Record<string, unknown>, context: AgentyRunt
 async function downloadListRows(input: Record<string, unknown>, context: AgentyRuntimeContext) {
   const listId = asRequiredIdentifier(input.list_id, "list_id");
   const response = await requestAgentyApiResponse({
-    path: `/lists/${listId}/download`,
+    path: `/lists/${listId}/rows/download`,
     context,
   });
   return {
@@ -763,7 +763,7 @@ async function requestAgentyJson(input: {
 function agentyHeaders(apiKey: string) {
   return {
     "X-Agenty-ApiKey": apiKey,
-    Accept: "application/json",
+    "Accept": "application/json",
     "User-Agent": providerUserAgent,
   };
 }

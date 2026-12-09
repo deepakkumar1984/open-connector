@@ -220,7 +220,7 @@ async function requestPipedriveJson(
     response = await context.fetcher(buildUrl(context.origin, options.path, options.query), {
       method: options.method ?? "GET",
       headers: {
-        accept: "application/json",
+        "accept": "application/json",
         "content-type": "application/json",
         "user-agent": providerUserAgent,
         ...context.authHeaders,
@@ -355,8 +355,7 @@ function readErrorMessage(payload: unknown): string | undefined {
 
 function readNextCursor(record: Record<string, unknown>): string | null {
   const additionalData = optionalRecord(record.additional_data);
-  const pagination = optionalRecord(additionalData?.pagination);
-  return optionalString(pagination?.next_cursor) ?? null;
+  return optionalString(additionalData?.next_cursor) ?? null;
 }
 
 function stringRecordWithout(input: Record<string, unknown>, omitted: string[]): Record<string, string | undefined> {

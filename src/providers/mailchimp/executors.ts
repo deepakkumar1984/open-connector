@@ -354,8 +354,8 @@ function buildMailchimpUrl(apiBaseUrl: string, path: string, query?: MailchimpRe
 
 function mailchimpHeaders(context: MailchimpActionContext, hasBody: boolean): Record<string, string> {
   return {
-    accept: "application/json",
-    authorization: context.authorization,
+    "accept": "application/json",
+    "authorization": context.authorization,
     ...(hasBody ? { "content-type": "application/json" } : {}),
     "user-agent": providerUserAgent,
   };
@@ -508,8 +508,8 @@ async function requestMailchimpOAuthMetadata(
 ): Promise<MailchimpJsonObject> {
   const response = await fetcher(mailchimpOAuthMetadataUrl, {
     headers: {
-      accept: "application/json",
-      authorization: `OAuth ${accessToken}`,
+      "accept": "application/json",
+      "authorization": `OAuth ${accessToken}`,
       "user-agent": providerUserAgent,
     },
     signal,
@@ -563,6 +563,12 @@ function resolveSubscriberHash(input: Record<string, unknown>): string {
   throw new ProviderRequestError(400, "subscriber_hash or email_address is required");
 }
 
+import type { IntegrationDefinition } from "../../triggers/common/integration.ts";
+
+import { mailchimpAudienceEvent } from "./trigger-on-audience-event.ts";
+
 function subscriberHash(emailAddress: string): string {
   return createHash("md5").update(emailAddress.trim().toLowerCase()).digest("hex");
 }
+
+export const triggers: readonly IntegrationDefinition[] = [mailchimpAudienceEvent];

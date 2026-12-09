@@ -12,6 +12,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { ConnectionError } from "./connection-error.ts";
 import { createActionSearchIndexProvider, searchActions as searchActionIndex } from "./core/action-search.ts";
+import { maxRedactInputPaths, readRedactInputPaths } from "./server/actions/run-log-summary.ts";
 import { renderActionMarkdown } from "./server/api/action-markdown.ts";
 
 /**
@@ -150,6 +151,12 @@ const mcpToolConfigs = {
         .record(z.string(), z.unknown())
         .default({})
         .describe("Action input object matching the selected action guide."),
+      redactInputPaths: z
+        .array(z.string())
+        .optional()
+        .describe(
+          `Optional JSON Pointers (RFC 6901) into input, at most ${maxRedactInputPaths}, such as /sensitiveData/x_login. The run log stores [redacted] at each path, whatever the key is called, and replaces any logged output string that contains a string found there. The action still receives input unchanged.`,
+        ),
       connectionName: optionalConnectionNameSchema,
     }),
   },
@@ -200,8 +207,11 @@ export function createMcpServer(options: IMcpServerOptions): McpServer {
     toolResult(await getActionGuide(options, actionId, connectionName), options.outputMode),
   );
 
-  server.registerTool("execute_action", mcpToolConfigs.execute_action, async ({ actionId, input, connectionName }) =>
-    toolResult(await executeAction(options, actionId, input, connectionName), options.outputMode),
+  server.registerTool(
+    "execute_action",
+    mcpToolConfigs.execute_action,
+    async ({ actionId, input, redactInputPaths, connectionName }) =>
+      toolResult(await executeAction(options, actionId, input, redactInputPaths, connectionName), options.outputMode),
   );
 
   return server;
@@ -227,9 +237,9 @@ async function listConnections(options: IMcpServerOptions, input: McpConnections
     return errorPayload("internal_error", "Runtime policy is unavailable.");
   }
   try {
-    const connections = await options.connections.listConnectionsByService(input.service);
+    const connections = await options.connections.listConnectionsByService(input.service, policy.within);
     const visible = connections.filter(
-      (connection) => connection.authType !== "no_auth" && policy.evaluateConnection(connection.id).allowed,
+      (connection) => connection.authType !== "no_auth" && policy.evaluateConnection(connection).allowed,
     );
     const offset = Number(input.cursor ?? 0);
     return {
@@ -300,7 +310,7 @@ async function searchActions(options: IMcpServerOptions, input: McpSearchInput):
     );
     const availableServices = new Set<string>();
     if (services.size > 0) {
-      const connections = await options.connections.listConnections(services);
+      const connections = await options.connections.listConnections(services, policy.within);
       for (const connection of connections) {
         if (connection.status !== "reauth_required" && evaluateConnectionGrant(policy, connection).allowed) {
           availableServices.add(connection.service);
@@ -344,7 +354,7 @@ async function getActionGuide(
     return errorPayload("internal_error", "Runtime policy is unavailable.");
   }
   try {
-    const connection = await getSelectedConnectionSummary(options, action.service, connectionName);
+    const connection = await getSelectedConnectionSummary(options, action.service, connectionName, policy);
     const connectionDecision = evaluateConnectionGrant(policy, connection);
     if (!connectionDecision.allowed) {
       return errorPayload(connectionDecision.code, connectionDecision.message);
@@ -367,11 +377,16 @@ async function executeAction(
   options: IMcpServerOptions,
   actionId: string,
   input: Record<string, unknown>,
+  redactInputPaths: string[] | undefined,
   connectionName: string | undefined,
 ): Promise<ToolPayload> {
   const action = options.catalog.actionsById.get(actionId);
   if (!action) {
     return errorPayload("unknown_action", `Unknown action: ${actionId}`);
+  }
+  const redaction = readRedactInputPaths(redactInputPaths);
+  if (!redaction.ok) {
+    return errorPayload("invalid_input", redaction.message);
   }
 
   let policy: ActionPolicySnapshot;
@@ -382,7 +397,7 @@ async function executeAction(
   }
   if (connectionName && policy.evaluate(action).allowed) {
     try {
-      const connection = await getSelectedConnectionSummary(options, action.service, connectionName);
+      const connection = await getSelectedConnectionSummary(options, action.service, connectionName, policy);
       const connectionDecision = evaluateConnectionGrant(policy, connection);
       if (!connectionDecision.allowed) {
         return errorPayload(connectionDecision.code, connectionDecision.message);
@@ -394,10 +409,12 @@ async function executeAction(
   const run = await options.actions.run({
     actionId,
     input,
+    redactInputPaths: redaction.paths,
     caller: "mcp",
     connectionName,
     policy,
     runtimeTokenId: options.runtimeGrant?.tokenId,
+    scope: options.runtimeGrant?.scope,
     signal: options.signal,
   });
   if (!run) {
@@ -451,8 +468,9 @@ async function getSelectedConnectionSummary(
   options: IMcpServerOptions,
   service: string,
   connectionName: string | undefined,
+  policy: ActionPolicySnapshot,
 ): Promise<ConnectionSummary | undefined> {
-  const connection = await options.connections.getConnectionSummary(service, connectionName);
+  const connection = await options.connections.getConnectionSummary(service, connectionName, undefined, policy.within);
   if (connectionName && connection?.virtual && !connection.default) {
     throw new ConnectionError("connection_not_found", `${service} connection not found: ${connection.connectionName}.`);
   }
@@ -463,7 +481,7 @@ function evaluateConnectionGrant(
   policy: ActionPolicySnapshot,
   connection: ConnectionSummary | undefined,
 ): ActionPolicyDecision {
-  return connection?.authType === "no_auth" ? { allowed: true, checks: [] } : policy.evaluateConnection(connection?.id);
+  return connection?.authType === "no_auth" ? { allowed: true, checks: [] } : policy.evaluateConnection(connection);
 }
 
 interface ToolExecutionMeta {

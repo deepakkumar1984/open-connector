@@ -43,9 +43,7 @@ export const proxy: ProviderProxyExecutor = defineProviderProxy({
   baseUrl: lobApiBaseUrl,
   auth: { type: "api_key_basic", suffix: ":" },
   skipDnsValidation: true,
-  customizeRequest({ headers }) {
-    if (!headers.has("accept")) headers.set("accept", "application/json");
-  },
+  defaultHeaders: { accept: "application/json" },
 });
 
 export const credentialValidators: CredentialValidators = {
@@ -90,7 +88,7 @@ async function verifyUsAddress(input: Record<string, unknown>, context: ApiKeyPr
 async function bulkVerifyUsAddresses(input: Record<string, unknown>, context: ApiKeyProviderContext): Promise<unknown> {
   const payload = await requestLobJson({
     context,
-    path: "/us_verifications/bulk",
+    path: "/bulk/us_verifications",
     method: "POST",
     body: compactJson(input),
     phase: "execute",
@@ -151,7 +149,7 @@ async function bulkVerifyInternationalAddresses(
 ): Promise<unknown> {
   const payload = await requestLobJson({
     context,
-    path: "/intl_verifications/bulk",
+    path: "/bulk/intl_verifications",
     method: "POST",
     body: compactJson(input),
     phase: "execute",
@@ -194,8 +192,8 @@ async function requestLobJson(input: {
 
 function lobHeaders(apiKey: string, hasBody: boolean): Record<string, string> {
   return {
-    accept: "application/json",
-    authorization: `Basic ${Buffer.from(`${apiKey}:`).toString("base64")}`,
+    "accept": "application/json",
+    "authorization": `Basic ${Buffer.from(`${apiKey}:`).toString("base64")}`,
     "user-agent": providerUserAgent,
     ...(hasBody ? { "content-type": "application/json" } : {}),
   };

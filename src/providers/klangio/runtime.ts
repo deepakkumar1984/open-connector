@@ -253,7 +253,7 @@ async function createFileFormData(value: unknown, context: ApiKeyProviderContext
 
 async function resolveKlangioUploadSource(
   value: unknown,
-  context: Pick<ApiKeyProviderContext, "signal">,
+  context: ApiKeyProviderContext,
 ): Promise<KlangioUploadSource> {
   const file = requireInputObject(value, "file");
   const fileUrl = optionalString(file.url);
@@ -425,7 +425,7 @@ function extractKlangioErrorMessage(payload: unknown): string | undefined {
 
 function buildKlangioHeaders(apiKey: string, input: { accept: string }): Headers {
   return new Headers({
-    accept: input.accept,
+    "accept": input.accept,
     "kl-api-key": apiKey,
     "user-agent": providerUserAgent,
   });

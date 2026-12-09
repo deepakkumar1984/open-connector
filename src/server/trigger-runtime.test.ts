@@ -207,7 +207,7 @@ function request(
 ) {
   return connector.app.request(`/v1/providers/${service}/triggers/${trigger}/execute`, {
     method: "POST",
-    headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", "x-oo-connector-app-id": id },
+    headers: { "authorization": `Bearer ${bearer}`, "content-type": "application/json", "x-oo-connector-app-id": id },
     body: JSON.stringify(body),
   });
 }
@@ -309,7 +309,7 @@ describe("Trigger runtime HTTP boundary", () => {
         await connector.app.request("/v1/actions/github.get_current_user", {
           method: "POST",
           headers: {
-            authorization: `Bearer ${token}`,
+            "authorization": `Bearer ${token}`,
             "content-type": "application/json",
             "x-oo-connector-app-id": connectionId,
           },
@@ -321,7 +321,7 @@ describe("Trigger runtime HTTP boundary", () => {
       (
         await connector.app.request("/v1/proxy/github", {
           method: "POST",
-          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          headers: { "authorization": `Bearer ${token}`, "content-type": "application/json" },
           body: '{"method":"GET","endpoint":"/user"}',
         })
       ).status,
@@ -332,7 +332,7 @@ describe("Trigger runtime HTTP boundary", () => {
       {
         method: "POST",
         headers: {
-          authorization: `Bearer ${token}`,
+          "authorization": `Bearer ${token}`,
           "content-type": "application/json",
           "x-oo-connector-app-id": connectionId,
         },
@@ -926,4 +926,159 @@ it.each([true, false])("resolves Source resources regardless of missing scope sn
   );
   expect(response.status, await response.clone().text()).toBe(404);
   expect(calls).toHaveLength(0);
+});
+
+it.each(["app", "different-app"])(
+  "resolves later Box signing keys only from the same OAuth client: %s",
+  async (configuredId) => {
+    const { provider } = await import("../providers/box/definition.ts");
+    const native = await import("../providers/box/executors.ts");
+    const { boxItemEvent } = await import("../providers/box/trigger-on-item-event.ts");
+    let keys: unknown;
+    const loader = new ProviderLoader({
+      box: async () => ({
+        ...native,
+        triggers: [
+          {
+            ...boxItemEvent,
+            configOptions: async (context) => {
+              keys = context.connector.oauthClientConfig?.secretExtra;
+              return [];
+            },
+          },
+        ],
+      }),
+    });
+    const connection = await database.connectionStore.set("box", "work", {
+      authType: "oauth2",
+      accessToken: "token",
+      tokenType: "Bearer",
+      profile: { accountId: "account", displayName: "Box", grantedScopes: [] },
+      metadata: {
+        providerAccountVerified: true,
+        oauthClientConfig: { clientId: "app", clientSecret: "saved", secretExtra: {} },
+      },
+    });
+    const catalog = createCatalogStore([provider]);
+    const runner = new TriggerRunner({
+      catalog,
+      providerLoader: loader,
+      store: database.triggerStore,
+      connections: new ConnectionService({ catalog, providerLoader: loader, store: database.connectionStore }),
+      oauthClientConfigs: {
+        getConfig: async () => ({
+          service: "box",
+          clientId: configuredId,
+          clientSecret: "configured",
+          extra: {},
+          secretExtra: { primarySignatureKey: "key" },
+        }),
+      },
+    });
+    await runner.run({
+      service: "box",
+      triggerId: "box.on_item_event",
+      connectionId: connection.id,
+      policy: new ActionPolicyService().createSnapshot(),
+      signal: new AbortController().signal,
+      request: { operation: "options", field: "targetType", config: {} },
+    });
+    expect(keys).toEqual(configuredId === "app" ? { primarySignatureKey: "key" } : {});
+  },
+);
+
+it("forwards structured upstream errors from the proxy to trigger reconciliation", async () => {
+  const definitions = await fixtureProviderLoader.loadTriggerDefinitions("github");
+  const definition = definitions!.find((item) => item.snapshot.key === "github.on_repo_event")!;
+  vi.spyOn(fixtureProviderLoader, "loadProxyExecutor").mockResolvedValue(async () => ({
+    ok: false,
+    error: {
+      code: "invalid_input",
+      message: "verification failed",
+      details: { status: 422, details: { ErrorCode: 1364, Message: "verification failed" } },
+    },
+  }));
+  vi.spyOn(fixtureProviderLoader, "loadTriggerDefinitions").mockResolvedValue([
+    {
+      ...definition,
+      configOptions: async (context) => {
+        const result = await context.connector.execute({ method: "POST", endpoint: "/webhooks" });
+        expect(result).toEqual({ status: 422, data: { ErrorCode: 1364, Message: "verification failed" } });
+        return [];
+      },
+    },
+  ]);
+  const catalog = createCatalogStore([github]);
+  const runner = new TriggerRunner({
+    catalog,
+    providerLoader: fixtureProviderLoader,
+    store: database.triggerStore,
+    connections: new ConnectionService({
+      catalog,
+      providerLoader: fixtureProviderLoader,
+      store: database.connectionStore,
+    }),
+  });
+  await runner.run({
+    service: "github",
+    triggerId: "github.on_repo_event",
+    connectionId,
+    policy: new ActionPolicyService().createSnapshot(),
+    signal: new AbortController().signal,
+    request: { operation: "options", field: "events", config: {} },
+  });
+});
+
+it.each([true, false])("binds TikTok Shop webhook signing to the issuing app (stored=%s)", async (stored) => {
+  const { provider } = await import("../providers/tiktok_shop/definition.ts");
+  const native = await import("../providers/tiktok_shop/executors.ts");
+  const { tiktokShopEvent } = await import("../providers/tiktok_shop/trigger-on-shop-event.ts");
+  let client: unknown;
+  const loader = new ProviderLoader({
+    tiktok_shop: async () => ({
+      ...native,
+      triggers: [
+        {
+          ...tiktokShopEvent,
+          configOptions: async (context) => {
+            client = context.connector.oauthClientConfig;
+            return [];
+          },
+        },
+      ],
+    }),
+  });
+  const connection = await database.connectionStore.set("tiktok_shop", "work", {
+    authType: "oauth2",
+    accessToken: "token",
+    tokenType: "Bearer",
+    providerSecret: stored ? { clientId: "issuing-app", clientSecret: "issuing-secret" } : undefined,
+    profile: { accountId: "seller", displayName: "Shop", grantedScopes: [] },
+    metadata: { providerAccountVerified: true },
+  });
+  const catalog = createCatalogStore([provider]);
+  const getConfig = vi.fn(async () => ({
+    service: "tiktok_shop",
+    clientId: "replacement-app",
+    clientSecret: "replacement-secret",
+    extra: {},
+    secretExtra: {},
+  }));
+  const runner = new TriggerRunner({
+    catalog,
+    providerLoader: loader,
+    store: database.triggerStore,
+    connections: new ConnectionService({ catalog, providerLoader: loader, store: database.connectionStore }),
+    oauthClientConfigs: { getConfig },
+  });
+  await runner.run({
+    service: "tiktok_shop",
+    triggerId: "tiktok_shop.on_shop_event",
+    connectionId: connection.id,
+    policy: new ActionPolicyService().createSnapshot(),
+    signal: new AbortController().signal,
+    request: { operation: "options", field: "shop_cipher", config: {} },
+  });
+  expect(client).toEqual(stored ? { clientId: "issuing-app", clientSecret: "issuing-secret" } : undefined);
+  expect(getConfig).not.toHaveBeenCalled();
 });

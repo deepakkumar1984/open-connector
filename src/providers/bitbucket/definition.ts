@@ -1,10 +1,16 @@
 import type { ProviderDefinition } from "../../core/types.ts";
 
 import { bitbucketActions } from "./actions.ts";
+import { snapshot } from "./trigger-on-repo-event.definition.ts";
+import { triggerPermissions } from "./trigger-permissions.ts";
 
 export const provider: ProviderDefinition = {
   service: "bitbucket",
+  triggers: [snapshot],
+  triggerPermissions,
   displayName: "Bitbucket",
+  description:
+    "Bitbucket Cloud (bitbucket.org): manage repositories, pull requests, issues and Pipelines, plus a repository event trigger. For a self-hosted instance, use Bitbucket Data Center.",
   categories: ["Developer Tools"],
   authTypes: ["oauth2"],
   auth: [
@@ -27,6 +33,7 @@ export const provider: ProviderDefinition = {
         "pipeline:write",
         "pipeline:variable",
         "runner",
+        "webhook",
       ],
       tokenEndpointAuthMethod: "client_secret_basic",
     },

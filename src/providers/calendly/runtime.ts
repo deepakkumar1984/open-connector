@@ -528,14 +528,16 @@ async function listEventTypeAvailabilitySchedules(input: Record<string, unknown>
 }
 
 async function updateEventTypeAvailabilitySchedule(input: Record<string, unknown>, context: CalendlyActionContext) {
-  const eventTypeId = extractCalendlyIdFromUri(requireString(input.eventTypeUri, "eventTypeUri"), "event_types");
   const availabilityRule = requireObject(input.availability_rule, "availability_rule");
   const payload = await requestCalendlyJson({
-    path: `/event_type_availability_schedules/${encodeURIComponent(eventTypeId)}`,
+    path: "/event_type_availability_schedules",
     accessToken: context.accessToken,
     fetcher: context.fetcher,
     mode: "execute",
     method: "PATCH",
+    query: {
+      event_type: requireString(input.eventTypeUri, "eventTypeUri"),
+    },
     body: compactObject({
       availability_rule: mapAvailabilityRuleObject(availabilityRule),
       availability_setting: optionalString(input.availability_setting),
@@ -959,8 +961,8 @@ async function requestCalendlyJson(input: CalendlyRequestOptions) {
   }
 
   const headers = new Headers({
-    accept: "application/json",
-    authorization: `Bearer ${input.accessToken}`,
+    "accept": "application/json",
+    "authorization": `Bearer ${input.accessToken}`,
     "user-agent": providerUserAgent,
   });
 

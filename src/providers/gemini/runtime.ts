@@ -5,14 +5,16 @@ import { compactObject, optionalInteger, optionalNumber, optionalRecord, optiona
 import { jsonObject, readBoundedResponseBytes } from "../../core/request.ts";
 import {
   isAbortLikeError,
+  providerInputError,
   providerUserAgent,
   ProviderRequestError,
   defaultProviderRequestTimeoutMs,
 } from "../provider-runtime.ts";
 
 export const geminiApiBaseUrl = "https://generativelanguage.googleapis.com/v1beta";
-export const geminiDefaultTextModel = "gemini-2.5-flash";
-export const geminiDefaultEmbeddingModel = "text-embedding-004";
+// gemini-2.5-flash was retired on 2026-12-01 and is rerouted to a Flash-Lite model.
+export const geminiDefaultTextModel = "gemini-3.6-flash";
+export const geminiDefaultEmbeddingModel = "gemini-embedding-001";
 export const geminiDefaultTokenCountModel = "gemini-3.6-flash";
 export const geminiDefaultImageModel = "gemini-3-pro-image-preview";
 export const geminiDefaultVideoModel = "veo-3.0-generate-001";
@@ -173,7 +175,7 @@ export async function generateGeminiContent(
     },
     context,
     "generate_content",
-    geminiDefaultRequestTimeoutMs,
+    resolveGeminiTimeoutMs(input.timeout, geminiDefaultRequestTimeoutMs),
   );
 
   await assertGeminiResponse(response, "execute", "generate_content");
@@ -536,7 +538,11 @@ function resolveGeminiTimeoutMs(timeoutSeconds: unknown, fallbackMs: number): nu
     return fallbackMs;
   }
 
-  return timeout * 1000;
+  if (timeout > 300) {
+    throw providerInputError("timeout must not exceed 300 seconds");
+  }
+
+  return Math.max(1, Math.round(timeout * 1000));
 }
 
 function asStringArrayOrUndefined(value: unknown): string[] | undefined {
@@ -700,7 +706,7 @@ function isGoogleHost(hostname: string): boolean {
 }
 
 async function createTransitDownloadableFile(
-  context: Pick<GeminiRuntimeContext, "transitFiles">,
+  context: GeminiRuntimeContext,
   prefix: string,
   mimeType: string,
   bytes: Uint8Array,

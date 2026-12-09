@@ -19,7 +19,7 @@ interface CountdownApiContext {
 
 type CountdownApiActionHandler = (input: Record<string, unknown>, context: CountdownApiContext) => Promise<unknown>;
 
-const countdownApiActionHandlers: ProviderActionHandlers<"countdown_api", CountdownApiActionHandler> = {
+export const countdownApiActionHandlers: ProviderActionHandlers<"countdown_api", CountdownApiActionHandler> = {
   get_account(_input, context) {
     return getAccount(context);
   },
@@ -39,7 +39,7 @@ export const executors: ProviderExecutors = defineApiKeyProviderExecutors(servic
 export const proxy: ProviderProxyExecutor = defineProviderProxy({
   service,
   baseUrl: countdownApiBaseUrl,
-  auth: { type: "api_key_query", name: "api key" },
+  auth: { type: "api_key_query", name: "api_key" },
   skipDnsValidation: true,
   customizeRequest({ headers }) {
     headers.set("accept", "application/json");
@@ -94,8 +94,8 @@ async function autocomplete(input: Record<string, unknown>, context: CountdownAp
     ...context,
     params: compactObject({
       type: "autocomplete",
-      "ebay domain": readRequiredString(input.ebay_domain, "ebay_domain"),
-      "search term": readRequiredString(input.search_term, "search_term"),
+      ebay_domain: readRequiredString(input.ebay_domain, "ebay_domain"),
+      search_term: readRequiredString(input.search_term, "search_term"),
     }),
     phase: "execute",
   });
@@ -116,30 +116,28 @@ async function searchProducts(input: Record<string, unknown>, context: Countdown
     ...context,
     params: compactObject({
       type: "search",
-      "ebay domain": optionalString(input.ebay_domain),
-      "search term": optionalString(input.search_term),
+      ebay_domain: optionalString(input.ebay_domain),
+      search_term: optionalString(input.search_term),
       url: optionalString(input.ebay_url),
       page: optionalIntegerString(input.page),
-      "max page": optionalIntegerString(input.max_page),
-      "category id": optionalString(input.category_id),
-      "listing type": optionalString(input.listing_type),
+      max_page: optionalIntegerString(input.max_page),
+      category_id: optionalString(input.category_id),
+      listing_type: optionalString(input.listing_type),
       condition: optionalString(input.condition),
-      "sort by": optionalString(input.sort_by),
+      sort_by: optionalString(input.sort_by),
       num: optionalIntegerString(input.num),
       facets: optionalString(input.facets),
-      "sold items": booleanString(input.sold_items),
-      "completed items": booleanString(input.completed_items),
-      "authorized sellers": booleanString(input.authorized_sellers),
-      "returns accepted": booleanString(input.returns_accepted),
-      "free returns": booleanString(input.free_returns),
-      "authenticity verified": booleanString(input.authenticity_verified),
-      "deals and savings": booleanString(input.deals_and_savings),
-      "sale items": booleanString(input.sale_items),
-      "allow rewritten results": booleanString(input.allow_rewritten_results),
-      "customer location": optionalString(input.customer_location),
-      "customer zipcode": optionalString(input.customer_zipcode),
-      "include fields": optionalString(input.include_fields),
-      "exclude fields": optionalString(input.exclude_fields),
+      authorized_sellers: booleanString(input.authorized_sellers),
+      returns_accepted: booleanString(input.returns_accepted),
+      free_returns: booleanString(input.free_returns),
+      authenticity_verified: booleanString(input.authenticity_verified),
+      deals_and_savings: booleanString(input.deals_and_savings),
+      sale_items: booleanString(input.sale_items),
+      allow_rewritten_results: booleanString(input.allow_rewritten_results),
+      customer_location: optionalString(input.customer_location),
+      customer_zipcode: optionalString(input.customer_zipcode),
+      include_fields: optionalString(input.include_fields),
+      exclude_fields: optionalString(input.exclude_fields),
     }),
     phase: "execute",
   });
@@ -156,16 +154,16 @@ async function getProduct(input: Record<string, unknown>, context: CountdownApiC
     ...context,
     params: compactObject({
       type: "product",
-      "ebay domain": optionalString(input.ebay_domain),
+      ebay_domain: optionalString(input.ebay_domain),
       epid: optionalString(input.epid),
       gtin: optionalString(input.gtin),
       url: optionalString(input.ebay_url),
-      "skip gtin cache": booleanString(input.skip_gtin_cache),
-      "include parts compatibility": booleanString(input.include_parts_compatibility),
-      "customer location": optionalString(input.customer_location),
-      "customer zipcode": optionalString(input.customer_zipcode),
-      "include fields": optionalString(input.include_fields),
-      "exclude fields": optionalString(input.exclude_fields),
+      skip_gtin_cache: booleanString(input.skip_gtin_cache),
+      include_parts_compatibility: booleanString(input.include_parts_compatibility),
+      customer_location: optionalString(input.customer_location),
+      customer_zipcode: optionalString(input.customer_zipcode),
+      include_fields: optionalString(input.include_fields),
+      exclude_fields: optionalString(input.exclude_fields),
     }),
     phase: "execute",
   });
@@ -186,7 +184,7 @@ async function requestCountdownApiJson(input: {
     response = await input.fetcher(buildCountdownApiUrl(input.path, input.apiKey, input.params), {
       method: "GET",
       headers: {
-        accept: "application/json",
+        "accept": "application/json",
         "user-agent": providerUserAgent,
       },
       signal: input.signal,
@@ -211,7 +209,7 @@ async function requestCountdownApiJson(input: {
 
 function buildCountdownApiUrl(path: string, apiKey: string, params: Record<string, string | undefined> = {}): URL {
   const url = new URL(path, countdownApiBaseUrl);
-  url.searchParams.set("api key", apiKey);
+  url.searchParams.set("api_key", apiKey);
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== "") {
       url.searchParams.set(key, value);

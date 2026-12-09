@@ -190,7 +190,7 @@ export const airbrakeActionHandlers: ProviderActionHandlers<"airbrake", Airbrake
     );
     const raw = ensureObject(payload, "Airbrake notice status response");
     return {
-      status: readString(raw, "status"),
+      status: readString(raw, "code"),
       groupId: readInteger(raw, "groupId", "group_id"),
       message: readString(raw, "message", "error"),
       raw,
@@ -290,7 +290,7 @@ function buildAirbrakeUrl(path: string, apiKey: string, query: Record<string, Ai
 
 function buildAirbrakeHeaders(hasBody: boolean): Record<string, string> {
   const headers = compactObject({
-    accept: "application/json",
+    "accept": "application/json",
     "user-agent": providerUserAgent,
     "content-type": hasBody ? "application/json" : undefined,
   });

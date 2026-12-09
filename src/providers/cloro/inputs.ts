@@ -1,5 +1,5 @@
 import type { JsonSchema } from "../../core/types.ts";
-const countryCodeSchema: JsonSchema = {
+const countryCodeSchema = {
   description: "ISO 3166-1 alpha-2 country code.",
   type: "string",
   enum: [
@@ -254,7 +254,7 @@ const countryCodeSchema: JsonSchema = {
     "ZM",
     "ZW",
   ],
-};
+} satisfies JsonSchema;
 const stateParameterSchema: JsonSchema = {
   description:
     'State code for sub-country geo-targeting (e.g., "CA"). Only valid with country "US". Paid add-on: +2 credits, on top of the base cost and any other add-on ([pricing](/guides/providers#state-level-targeting)).',
@@ -642,6 +642,87 @@ export const bingAiModeMonitorRequest: JsonSchema = {
   additionalProperties: false,
   description: "Bing AI Mode monitoring parameters.",
   allOf: [{ if: { required: ["state"] }, then: { properties: { country: { const: "US" } } } }],
+};
+// Meta's services are blocked in CN and RU. In the other 7, Meta AI answers
+// that it is not available in the region on every attempt, so the request fails.
+const metaAiBlockedCountries = new Set(["AF", "CN", "HT", "KH", "NC", "PF", "RU", "UA", "VE"]);
+export const metaAiMonitorRequest: JsonSchema = {
+  required: ["prompt", "country"],
+  type: "object",
+  properties: {
+    prompt: {
+      description: "The prompt to send to Meta AI",
+      type: "string",
+      minLength: 1,
+      maxLength: 10000,
+    },
+    country: {
+      ...countryCodeSchema,
+      enum: countryCodeSchema.enum.filter((code) => !metaAiBlockedCountries.has(code)),
+      description:
+        "Country/region code for localized response, using ISO 3166-1 alpha-2 country codes. Meta AI accepts all countries except AF, CN, HT, KH, NC, PF, RU, UA and VE.",
+    },
+    include: {
+      description: "Optional flags for including additional response formats",
+      type: "object",
+      properties: {
+        html: { description: "Include a URL to the full HTML of the response", type: "boolean" },
+        markdown: {
+          description: "Include markdown-formatted response in the result",
+          type: "boolean",
+        },
+      },
+      additionalProperties: false,
+    },
+    state: stateParameterSchema,
+  },
+  additionalProperties: false,
+  description: "Meta AI monitoring parameters.",
+  allOf: [{ if: { required: ["state"] }, then: { properties: { country: { const: "US" } } } }],
+};
+export const bingMonitorRequest: JsonSchema = {
+  required: ["query", "country"],
+  type: "object",
+  properties: {
+    pages: {
+      type: "integer",
+      minimum: 1,
+      maximum: 10,
+      description: "Number of search result pages to retrieve (1-10).",
+    },
+    first: { type: "integer", minimum: 1, description: "One-based index of the first search result." },
+    query: {
+      description:
+        "The search query to execute on Bing. Bing limits the URL-encoded query to 3,500 characters, so non-Latin scripts allow fewer characters.",
+      type: "string",
+      minLength: 1,
+      maxLength: 3500,
+    },
+    country: {
+      ...countryCodeSchema,
+      description:
+        "ISO 3166-1 alpha-2 country code for localized search results. The country selects the Bing market. See [List of countries](/api-reference/endpoint/countries) for the codes each provider supports.",
+    },
+    include: {
+      description: "Optional flags for including additional response data",
+      type: "object",
+      properties: {
+        html: { description: "Include raw HTML response from Bing search", type: "boolean" },
+        aioverview: {
+          description:
+            "Include the Bing AI summary at the top of the results page, returned as `aioverview`. Paid add-on: +2 credits.",
+          type: "object",
+          properties: {
+            markdown: { description: "Include AI Overview formatted as markdown", type: "boolean" },
+          },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  additionalProperties: false,
+  description: "Bing monitoring parameters.",
 };
 export const googleProductRequest: JsonSchema = {
   required: ["productResultToken"],

@@ -158,8 +158,9 @@ export const automActionHandlers: ProviderActionHandlers<"autom", AutomActionHan
       path: "/v1/bing/search",
       apiKey: context.apiKey,
       query: {
+        // The country goes as cc: Autom's Bing can answer 500 to mkt alone.
         query: requiredInputString(input.query, "query"),
-        mkt: optionalString(input.market),
+        cc: optionalString(input.country),
         page: optionalInteger(input.page),
         num: optionalInteger(input.numResults),
       },
@@ -267,7 +268,7 @@ export async function requestAutomJson(input: AutomRequestOptions): Promise<unkn
     response = await input.fetcher(url, {
       method: "GET",
       headers: {
-        accept: "application/json",
+        "accept": "application/json",
         "user-agent": providerUserAgent,
         "x-api-key": input.apiKey,
       },

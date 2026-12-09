@@ -382,7 +382,7 @@ async function clockifyFetch(input: {
 function clockifyHeaders(apiKey: string, hasJsonBody: boolean): Headers {
   const headers = new Headers({
     "x-api-key": apiKey,
-    accept: "application/json",
+    "accept": "application/json",
     "user-agent": providerUserAgent,
   });
   if (hasJsonBody) {
@@ -514,7 +514,7 @@ function buildTimeEntryBody(input: Record<string, unknown>): Record<string, unkn
     description: typeof input.description === "string" ? input.description : undefined,
     billable: optionalBoolean(input.billable),
     tagIds: Array.isArray(input.tagIds) ? input.tagIds : undefined,
-    customFieldValues: Array.isArray(input.customFieldValues) ? input.customFieldValues : undefined,
+    customFields: Array.isArray(input.customFieldValues) ? input.customFieldValues : undefined,
   });
 }
 

@@ -150,6 +150,12 @@ export const garminConnectActionHandlers: ProviderActionHandlers<"garmin_connect
     // Garmin answers 204 No Content when no night in the range has an HRV reading.
     return { summaries: responseList(response, "HRV summaries", "hrvSummaries") };
   },
+  async get_hrv(input, context) {
+    const date = requiredInputString(input.date, "date");
+    // Garmin answers 204 No Content for a night without HRV data.
+    const hrv = await getGarminConnect(context, { path: `/hrv-service/hrv/${encodePathSegment(date)}` });
+    return { hrv: nullableResponseRecord(hrv, "HRV") };
+  },
   async list_body_battery(input, context) {
     const range = readDateRange(input, garminConnectMaxRangeDays.bodyBattery);
     const response = await getGarminConnect(context, {
@@ -158,6 +164,14 @@ export const garminConnectActionHandlers: ProviderActionHandlers<"garmin_connect
     });
     return { days: responseList(response, "Body Battery reports") };
   },
+  async list_vo2_max(input, context) {
+    const range = readDateRange(input, garminConnectMaxRangeDays.vo2Max);
+    const response = await getGarminConnect(context, {
+      path: `/metrics-service/metrics/maxmet/daily/${encodePathSegment(range.startDate)}/${encodePathSegment(range.endDate)}`,
+      query: { sport: optionalString(input.sport) },
+    });
+    return { days: responseList(response, "VO2 max estimates") };
+  },
   async get_heart_rate(input, context) {
     const date = requiredInputString(input.date, "date");
     const heartRate = await getGarminConnect(context, {
@@ -165,6 +179,13 @@ export const garminConnectActionHandlers: ProviderActionHandlers<"garmin_connect
       query: { date },
     });
     return { heartRate: nullableResponseRecord(heartRate, "heart rate") };
+  },
+  async list_wellness_activities(input, context) {
+    const range = readDateRange(input);
+    const response = await getGarminConnect(context, {
+      path: `/wellnessactivity-service/activity/summary/range/${encodePathSegment(range.startDate)}/${encodePathSegment(range.endDate)}`,
+    });
+    return { activities: responseList(response, "wellness activities") };
   },
   async list_weight(input, context) {
     const range = readDateRange(input);
@@ -177,6 +198,14 @@ export const garminConnectActionHandlers: ProviderActionHandlers<"garmin_connect
   async get_heart_rate_zones(_input, context) {
     const zones = await getGarminConnect(context, { path: "/biometric-service/heartRateZones/v2" });
     return { zones: responseList(zones, "heart rate zones") };
+  },
+  async get_fitness_age(input, context) {
+    const date = requiredInputString(input.date, "date");
+    // Garmin's spec types this response as a list, but the API answers one object.
+    const fitnessAge = await getGarminConnect(context, {
+      path: `/fitnessage-service/fitnessage/v2/${encodePathSegment(date)}`,
+    });
+    return { fitnessAge: requiredResponseRecord(fitnessAge, "Garmin Connect fitness age") };
   },
 };
 
@@ -295,7 +324,7 @@ async function exchangeApiKey(apiKey: string, fetcher: ProviderFetch): Promise<G
   return runProviderRequest({ label: "Garmin Connect token" }, async (signal) => {
     const response = await fetcher(new URL(tokenPath, garminConnectApiBaseUrl), {
       method: "POST",
-      headers: { accept: "*/*", authorization: `ApiKey ${apiKey}`, "user-agent": providerUserAgent },
+      headers: { "accept": "*/*", "authorization": `ApiKey ${apiKey}`, "user-agent": providerUserAgent },
       signal,
     });
     if (!response.ok) {
@@ -348,7 +377,11 @@ async function getGarminConnect(context: ApiKeyProviderContext, request: GarminC
 async function sendGarminConnectGet(url: URL, accessToken: string, context: ProviderRequestContext): Promise<unknown> {
   return runProviderRequest({ label: "Garmin Connect", signal: context.signal }, async (signal) => {
     const response = await context.fetcher(url, {
-      headers: { accept: "application/json", authorization: `Bearer ${accessToken}`, "user-agent": providerUserAgent },
+      headers: {
+        "accept": "application/json",
+        "authorization": `Bearer ${accessToken}`,
+        "user-agent": providerUserAgent,
+      },
       signal,
     });
     if (!response.ok) {

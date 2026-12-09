@@ -18,7 +18,7 @@ import {
   ProviderHttpDispatchError,
   runWithProviderHttpDispatch,
 } from "../core/provider-http-dispatch.ts";
-import { readBoundedResponseBytes } from "../core/request.ts";
+import { encodePathSegment, readBoundedResponseBytes } from "../core/request.ts";
 
 /**
  * Fetch-compatible function accepted by provider runtime helpers and tests.
@@ -140,6 +140,14 @@ export function providerInputError(message: string): ProviderRequestError {
   return new ProviderRequestError(400, message);
 }
 
+/** Encode one identifier, rejecting dot segments that URL normalization would remove. */
+export function encodeNonDotPathSegment(value: string): string {
+  if (value === "." || value === "..") {
+    throw providerInputError("Path segments cannot be . or ..");
+  }
+  return encodePathSegment(value);
+}
+
 /**
  * Return the 502 error providers throw for an upstream response they cannot
  * use. The message is surfaced verbatim as the `provider_error` execution error.
@@ -164,6 +172,11 @@ export function requiredInputString(value: unknown, fieldName: string): string {
  */
 export function requiredInputNumber(value: unknown, fieldName: string): number {
   return requiredNumber(value, fieldName, providerInputError);
+}
+
+/** Read a required upstream string and report malformed responses as 502. */
+export function requiredResponseString(value: unknown, label: string): string {
+  return requiredString(value, label, providerResponseError);
 }
 
 /**
@@ -374,7 +387,11 @@ export function withRetryAfterSeconds(response: Response, details?: unknown): un
   if (response.status !== 429 && response.status !== 503) {
     return details;
   }
-  const retryAfterSeconds = readRetryAfterSeconds(response.headers);
+  return createProviderRetryDetails(details, readRetryAfterSeconds(response.headers));
+}
+
+/** Attach a resolved retry delay in seconds, preserving the provider's error details. */
+export function createProviderRetryDetails(details: unknown, retryAfterSeconds: number | undefined): unknown {
   if (retryAfterSeconds === undefined) {
     return details;
   }

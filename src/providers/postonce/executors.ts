@@ -7,10 +7,12 @@ import { encodePathSegment, hasPathTraversalSegment, queryParams } from "../../c
 import { defineApiKeyProviderExecutors } from "../provider-executors.ts";
 import { defineProviderProxy } from "../provider-proxy.ts";
 import {
+  parseProviderJsonBodyText,
   providerInputError,
   providerResponseError,
   providerUserAgent,
   ProviderRequestError,
+  readProviderErrorTextBody,
   readProviderJsonBody,
   requiredInputString,
   requiredResponseRecord,
@@ -21,7 +23,6 @@ const service = "postonce";
 const apiBaseUrl = "https://postonce.to/api/public";
 
 type Handler = ProviderRuntimeHandler<ApiKeyProviderContext>;
-type PostonceContext = Pick<ApiKeyProviderContext, "apiKey" | "fetcher" | "signal">;
 
 interface PostonceRequest {
   method?: "GET" | "PATCH" | "POST";
@@ -114,6 +115,7 @@ export const executors: ProviderExecutors = defineApiKeyProviderExecutors(servic
 export const proxy: ProviderProxyExecutor = defineProviderProxy({
   service,
   baseUrl: apiBaseUrl,
+  readError: readPostonceResponseError,
   auth: { type: "api_key_authorization", prefix: "Bearer " },
   skipDnsValidation: true,
 });
@@ -140,7 +142,7 @@ function listData(data: unknown, action: string): unknown[] {
 }
 
 /** Send one request and unwrap PostOnce's `{ data, meta }` envelope. */
-async function postonceRequest(request: PostonceRequest, context: PostonceContext): Promise<PostonceAnswer> {
+async function postonceRequest(request: PostonceRequest, context: ApiKeyProviderContext): Promise<PostonceAnswer> {
   // IDs are caller input, so a `.` or `..` segment must not move the request to another endpoint.
   if (hasPathTraversalSegment(request.path)) {
     throw providerInputError("PostOnce IDs must not be . or ..");
@@ -149,8 +151,8 @@ async function postonceRequest(request: PostonceRequest, context: PostonceContex
     const url = new URL(`${apiBaseUrl}${request.path}`);
     for (const [key, value] of Object.entries(queryParams(request.query ?? {}))) url.searchParams.set(key, value);
     const headers: Record<string, string> = {
-      accept: "application/json",
-      authorization: `Bearer ${context.apiKey}`,
+      "accept": "application/json",
+      "authorization": `Bearer ${context.apiKey}`,
       "user-agent": providerUserAgent,
       ...request.headers,
     };
@@ -161,20 +163,29 @@ async function postonceRequest(request: PostonceRequest, context: PostonceContex
       body: request.body ? JSON.stringify(request.body) : undefined,
       signal,
     });
+    if (!response.ok) {
+      throw await readPostonceResponseError(response, signal);
+    }
     const payload = await readProviderJsonBody(response, {
       emptyBody: null,
       invalidJsonMessage: "PostOnce returned invalid JSON",
-      invalidJsonFallback: response.ok ? undefined : (text) => text.slice(0, 500),
     });
-    if (!response.ok) {
-      throw postonceRequestError(response.status, payload);
-    }
     const envelope = optionalRecord(payload);
     if (!envelope || !("data" in envelope)) {
       throw providerResponseError("PostOnce returned an answer without data");
     }
     return { data: envelope.data, meta: recordOrEmpty(envelope.meta) };
   });
+}
+
+async function readPostonceResponseError(response: Response, signal?: AbortSignal): Promise<ProviderRequestError> {
+  const text = await readProviderErrorTextBody(response, "PostOnce error response", signal);
+  const payload = parseProviderJsonBodyText(text, {
+    emptyBody: null,
+    invalidJsonMessage: "PostOnce returned invalid JSON",
+    invalidJsonFallback: (text) => text.slice(0, 500),
+  });
+  return postonceRequestError(response.status, payload);
 }
 
 /**
@@ -185,5 +196,15 @@ function postonceRequestError(status: number, payload: unknown): ProviderRequest
   const message = optionalString(error?.message) ?? `PostOnce request failed with HTTP ${status}`;
   const hint = optionalString(error?.hint);
   const text = hint ? `${message} ${hint}` : message;
-  return new ProviderRequestError(status >= 500 ? 502 : status, text, payload);
+  const code = optionalString(error?.code);
+  return new ProviderRequestError(
+    status >= 500 ? 502 : status,
+    text,
+    payload,
+    code === "invalid_api_key" || code === "missing_scope"
+      ? "authorization_failed"
+      : status === 401 || status === 403
+        ? "provider_error"
+        : undefined,
+  );
 }

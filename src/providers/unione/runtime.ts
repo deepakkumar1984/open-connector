@@ -117,7 +117,10 @@ export async function validateUnioneCredential(
 }
 
 async function requestUnioneJson(options: UnioneRequestOptions): Promise<UnioneJsonObject> {
-  const url = new URL(options.path, unioneApiBaseUrl);
+  // The base URL carries the /en/transactional/api/v1 prefix, so a root-absolute
+  // path would resolve against the origin and drop it.
+  const relativePath = options.path.startsWith("/") ? options.path.slice(1) : options.path;
+  const url = new URL(relativePath, `${unioneApiBaseUrl}/`);
   const timeout = createProviderTimeout(options.context.signal);
   let response: Response;
   try {
@@ -152,7 +155,7 @@ async function requestUnioneJson(options: UnioneRequestOptions): Promise<UnioneJ
 
 function unioneHeaders(apiKey: string): Record<string, string> {
   return {
-    accept: "application/json",
+    "accept": "application/json",
     "content-type": "application/json",
     "user-agent": providerUserAgent,
     "X-API-KEY": apiKey,
