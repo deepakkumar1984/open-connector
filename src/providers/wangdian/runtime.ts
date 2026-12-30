@@ -13,10 +13,11 @@ import { compactObject, optionalBoolean, optionalInteger, optionalRecord, option
 import { mapProviderActionSources } from "../provider-executors.ts";
 import {
   createProviderTimeout,
+  isAbortLikeError,
+  providerInputError,
   ProviderRequestError,
   providerUserAgent,
   toProviderExecutionError,
-  providerInputError,
 } from "../provider-runtime.ts";
 
 export const wangdianApiBaseUrl = "https://api.wangdian.cn/openapi2";
@@ -40,7 +41,7 @@ interface WangdianRequest {
   phase: WangdianRequestPhase;
 }
 
-export interface WangdianCredential {
+interface WangdianCredential {
   sid: string;
   appKey: string;
   appSecret: string;
@@ -121,7 +122,7 @@ export function readWangdianCredential(values: Record<string, string>): Wangdian
   };
 }
 
-export function createWangdianSignature(parameters: Record<string, string>, appSecret: string): string {
+function createWangdianSignature(parameters: Record<string, string>, appSecret: string): string {
   const canonical = Object.entries(parameters)
     .filter(([name]) => name !== "sign")
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
@@ -442,7 +443,7 @@ async function requestWangdian(input: WangdianRequest): Promise<Record<string, u
     return root;
   } catch (error) {
     if (error instanceof ProviderRequestError) throw error;
-    if (timeout.didTimeout() || (error instanceof Error && error.name === "AbortError")) {
+    if (timeout.didTimeout() || isAbortLikeError(error)) {
       throw new ProviderRequestError(504, "Wangdian request timed out", undefined, "provider_error");
     }
     throw new ProviderRequestError(

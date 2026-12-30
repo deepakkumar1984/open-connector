@@ -2,10 +2,11 @@ import { optionalBoolean, optionalInteger, optionalRecord, optionalString } from
 import { jsonObject } from "../../core/request.ts";
 import {
   createProviderTimeout,
-  ProviderRequestError,
-  providerUserAgent,
+  isAbortLikeError,
   providerInputError,
+  ProviderRequestError,
   providerResponseError,
+  providerUserAgent,
 } from "../provider-runtime.ts";
 
 interface ApiKeyProviderActionInput {
@@ -15,7 +16,7 @@ interface ApiKeyProviderActionInput {
   input: Record<string, unknown>;
 }
 
-export const smartsuiteApiBaseUrl = "https://app.smartsuite.com/api/v1";
+const smartsuiteApiBaseUrl = "https://app.smartsuite.com/api/v1";
 
 interface SmartsuiteActionInput extends ApiKeyProviderActionInput {
   actionName: string;
@@ -182,7 +183,7 @@ async function requestSmartsuite(input: SmartsuiteRequestInput) {
     return payload;
   } catch (error) {
     if (error instanceof ProviderRequestError) throw error;
-    if (timeout.didTimeout() || (error instanceof DOMException && error.name === "AbortError")) {
+    if (timeout.didTimeout() || isAbortLikeError(error)) {
       throw new ProviderRequestError(504, "SmartSuite request timed out");
     }
     throw new ProviderRequestError(

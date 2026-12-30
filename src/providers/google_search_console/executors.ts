@@ -24,8 +24,8 @@ import { googleSearchConsoleOAuthScopes } from "./scopes.ts";
 
 const service = "google_search_console";
 
-export const searchConsoleApiBaseUrl = "https://www.googleapis.com/webmasters/v3";
-export const urlInspectionApiBaseUrl = "https://searchconsole.googleapis.com/v1";
+const searchConsoleApiBaseUrl = "https://www.googleapis.com/webmasters/v3";
+const urlInspectionApiBaseUrl = "https://searchconsole.googleapis.com/v1";
 
 type RuntimeDeps = OAuthProviderContext;
 
@@ -49,7 +49,7 @@ type UrlInspectionPayload = {
   inspectionResult?: unknown;
 };
 
-export const googleSearchConsoleActionHandlers: ProviderActionHandlers<"google_search_console", ActionHandler> = {
+const googleSearchConsoleActionHandlers: ProviderActionHandlers<"google_search_console", ActionHandler> = {
   list_sites(input, deps) {
     return listSites(input, deps);
   },
@@ -267,6 +267,7 @@ function buildSearchAnalyticsBody(input: Record<string, unknown>) {
     rowLimit: pickOptionalInteger(input, "rowLimit"),
     startRow: pickOptionalInteger(input, "startRow"),
     dataState: pickNonEmptyString(input, "dataState"),
+    scope: pickNonEmptyString(input, "scope"),
   });
 }
 
@@ -296,7 +297,7 @@ function normalizeSearchAnalyticsRow(value: unknown) {
     clicks: optionalNumber(payload.clicks) ?? 0,
     impressions: optionalNumber(payload.impressions) ?? 0,
     ctr: optionalNumber(payload.ctr) ?? 0,
-    position: optionalNumber(payload.position) ?? 0,
+    position: optionalNumber(payload.position),
   };
 }
 

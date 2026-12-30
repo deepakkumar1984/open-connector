@@ -2,14 +2,19 @@ import type { ProviderActionHandlers } from "../provider-executors.ts";
 
 import { Buffer } from "node:buffer";
 import { compactObject, optionalBoolean, optionalRecord, optionalString } from "../../core/cast.ts";
-import { ProviderRequestError, providerUserAgent, defaultProviderRequestTimeoutMs } from "../provider-runtime.ts";
+import {
+  defaultProviderRequestTimeoutMs,
+  isAbortLikeError,
+  ProviderRequestError,
+  providerUserAgent,
+} from "../provider-runtime.ts";
 
 export const netlifyApiBaseUrl = "https://api.netlify.com/api/v1";
 const netlifyValidationPath = "/user";
 const maxSourceBytes = 100 * 1024 * 1024;
 
 type NetlifyRequestPhase = "validate" | "execute";
-export interface NetlifyActionContext {
+interface NetlifyActionContext {
   accessToken: string;
   fetcher: typeof fetch;
 }
@@ -608,7 +613,7 @@ async function downloadSourceFile(
     if (error instanceof ProviderRequestError) {
       throw error;
     }
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (isAbortLikeError(error)) {
       throw new ProviderRequestError(504, `${fieldName} download timed out`);
     }
     throw error;

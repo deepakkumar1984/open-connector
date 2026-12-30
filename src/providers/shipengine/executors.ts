@@ -4,7 +4,7 @@ import type { ProviderActionHandlers, ApiKeyProviderContext } from "../provider-
 import { compactObject, optionalRecord, optionalString } from "../../core/cast.ts";
 import { defineApiKeyProviderExecutors } from "../provider-executors.ts";
 import { defineProviderProxy } from "../provider-proxy.ts";
-import { ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
+import { isAbortLikeError, ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
 
 const service = "shipengine";
 const shipengineBaseUrl = "https://api.shipengine.com";
@@ -19,7 +19,7 @@ interface ShipengineRequestInput {
 type ShipengineRequestPhase = "validate" | "execute";
 type ShipengineActionHandler = (input: Record<string, unknown>, context: ApiKeyProviderContext) => Promise<unknown>;
 
-export const shipengineActionHandlers: ProviderActionHandlers<"shipengine", ShipengineActionHandler> = {
+const shipengineActionHandlers: ProviderActionHandlers<"shipengine", ShipengineActionHandler> = {
   validate_addresses(input, context) {
     return validateAddresses(input, context);
   },
@@ -166,7 +166,7 @@ async function shipengineRequest(
     });
   } catch (error) {
     throw new ProviderRequestError(
-      isAbortError(error) ? 504 : 502,
+      isAbortLikeError(error) ? 504 : 502,
       error instanceof Error ? error.message : "ShipEngine request failed",
     );
   }
@@ -322,10 +322,6 @@ function readFirstCarrierId(payload: unknown): string | undefined {
   const object = optionalRecord(payload);
   const carriers = Array.isArray(object?.carriers) ? object.carriers : undefined;
   return optionalString(optionalRecord(carriers?.[0])?.carrier_id);
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
 }
 
 export const proxy: ProviderProxyExecutor = defineProviderProxy({

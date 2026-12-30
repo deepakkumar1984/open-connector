@@ -13,7 +13,13 @@ import {
 import { requireApiKeyCredential } from "../provider-credentials.ts";
 import { defineProviderExecutors } from "../provider-executors.ts";
 import { defineProviderProxy } from "../provider-proxy.ts";
-import { providerInputError, ProviderRequestError, providerUserAgent, setSearchParams } from "../provider-runtime.ts";
+import {
+  isAbortLikeError,
+  providerInputError,
+  ProviderRequestError,
+  providerUserAgent,
+  setSearchParams,
+} from "../provider-runtime.ts";
 
 const service = "assemblyai";
 const assemblyaiApiBaseUrl = "https://api.assemblyai.com/v2";
@@ -21,7 +27,7 @@ const assemblyaiApiBaseUrl = "https://api.assemblyai.com/v2";
 type AssemblyaiPhase = "validate" | "execute";
 type AssemblyaiActionHandler = (input: Record<string, unknown>, context: ApiKeyProviderContext) => Promise<unknown>;
 
-export const assemblyaiActionHandlers: ProviderActionHandlers<"assemblyai", AssemblyaiActionHandler> = {
+const assemblyaiActionHandlers: ProviderActionHandlers<"assemblyai", AssemblyaiActionHandler> = {
   async create_transcript(input, context) {
     const payload = await requestAssemblyaiJson({
       path: "/transcript",
@@ -170,7 +176,7 @@ async function requestAssemblyaiJson(input: {
     });
   } catch (error) {
     throw new ProviderRequestError(
-      isAbortError(error) ? 504 : 502,
+      isAbortLikeError(error) ? 504 : 502,
       error instanceof Error ? `AssemblyAI request failed: ${error.message}` : "AssemblyAI request failed",
     );
   }
@@ -372,8 +378,4 @@ function readOptionalIntegerString(value: unknown, fieldName: string): string | 
 
 function compactStringObject(input: Record<string, string | undefined>): Record<string, string> {
   return compactObject(input) as Record<string, string>;
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === "AbortError";
 }

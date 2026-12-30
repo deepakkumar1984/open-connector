@@ -1,8 +1,10 @@
 /**
  * Row decoding and query helpers shared by the SQL-backed runtime stores (SQLite, PostgreSQL and D1).
  */
+import type { TokenPolicy } from "../../core/action-policy.ts";
 import type { OAuthClientConfig } from "../../oauth/oauth-client-config-service.ts";
 import type { ISecretCodec } from "../secrets/secret-codec-core.ts";
+import type { RequestStatement } from "./connection-request-store.ts";
 import type { RuntimePolicyRecord } from "./runtime-policy-store.ts";
 import type { RunLog, RunLogListInput, RunLogPage } from "./runtime-store.ts";
 import type { RuntimeTokenRecord } from "./runtime-token-service.ts";
@@ -11,6 +13,40 @@ import { decodeRunLogCursor, encodeRunLogCursor } from "./runtime-store.ts";
 
 /** One row a runtime store backend read back from its database driver. */
 export type RuntimeRow = Record<string, unknown>;
+
+/** Primitive parameter value accepted by SQL runtime store queries. */
+export type SqlParam = string | number | boolean | null;
+
+/** One parameterized SQL statement executed as part of a batch. */
+export interface SqlStatement {
+  sql: string;
+  values?: readonly SqlParam[];
+}
+
+/**
+ * Backend-agnostic SQL executor shared by the SQLite, Cloudflare D1, and PostgreSQL runtime stores.
+ *
+ * Queries use `?` placeholders; the PostgreSQL executor translates them to `$1..$n`.
+ */
+export interface SqlStoreExecutor {
+  readonly dialect: "sqlite" | "d1" | "postgres";
+  all(sql: string, values?: readonly SqlParam[]): Promise<RuntimeRow[]>;
+  first(sql: string, values?: readonly SqlParam[]): Promise<RuntimeRow | undefined>;
+  run(sql: string, values?: readonly SqlParam[]): Promise<number>;
+  batch(statements: readonly SqlStatement[]): Promise<RuntimeRow[][]>;
+  /**
+   * Optional interactive transaction for backends with per-client transaction isolation
+   * (PostgreSQL). Omitted on SQLite and D1, where `batch` executes atomically without
+   * holding a connection-level transaction open across async microtasks.
+   */
+  transaction?<T>(work: (executor: SqlStoreExecutor) => Promise<T>): Promise<T>;
+}
+
+/** Rewrite positional `?` bind markers into PostgreSQL `$1..$n` placeholders. */
+export function postgresParameters(sql: string): string {
+  let index = 0;
+  return sql.replaceAll("?", () => `$${++index}`);
+}
 
 export async function decodeOAuthClientConfigs(
   rows: RuntimeRow[],
@@ -23,9 +59,44 @@ export async function decodeOAuthClientConfigs(
   );
 }
 
-/** The `runtime_tokens` columns every token query reads back, in the order `readRuntimeTokenRow` decodes. */
-export const runtimeTokenColumns =
-  "id, name, token_hash, allowed_actions, blocked_actions, allowed_proxies, allowed_connections, allowed_triggers, created_at, last_used_at, scope, allow_connect";
+// Keep each column beside its source. For example, allowed_git binds the same
+// repository grants on INSERT and UPDATE across SQLite, PostgreSQL and D1.
+const policyFields: [column: string, key: keyof Omit<TokenPolicy, "scope">][] = [
+  ["allowed_actions", "allowedActions"],
+  ["blocked_actions", "blockedActions"],
+  ["allowed_proxies", "allowedProxies"],
+  ["allowed_connections", "allowedConnections"],
+  ["allowed_triggers", "allowedTriggers"],
+  ["allowed_git", "allowedGit"],
+];
+
+const policyColumns = policyFields.map(([column]) => column);
+const tokenColumns = ["id", "name", "token_hash"].concat(policyColumns, [
+  "created_at",
+  "last_used_at",
+  "scope",
+  "allow_connect",
+]);
+export const runtimeTokenColumns: string = tokenColumns.join(", ");
+
+const placeholders = tokenColumns.map(() => "?").join(", ");
+const assignments = policyColumns.map((column) => `${column} = ?`).join(", ");
+const insertTokenSql = `insert into runtime_tokens (${runtimeTokenColumns}) values (${placeholders})`;
+const updatePolicySql = `update runtime_tokens set ${assignments} where id = ? returning ${runtimeTokenColumns}`;
+
+function policyValues(policy: TokenPolicy): string[] {
+  return policyFields.map(([, key]) => JSON.stringify(policy[key] ?? []));
+}
+
+export function insertRuntimeToken(record: RuntimeTokenRecord): RequestStatement {
+  const values: RequestStatement["values"] = [record.id, record.name, record.tokenHash].concat(policyValues(record));
+  values.push(record.createdAt, record.lastUsedAt ?? null, record.scope ?? null, record.allowConnect ? 1 : 0);
+  return { sql: insertTokenSql, values };
+}
+
+export function updateRuntimeTokenPolicy(id: string, policy: TokenPolicy): RequestStatement {
+  return { sql: updatePolicySql, values: policyValues(policy).concat(id) };
+}
 
 /** Read a column the query selected as a string, rejecting anything the schema cannot produce. */
 export function readString(row: RuntimeRow, key: string): string {
@@ -38,7 +109,7 @@ export function readString(row: RuntimeRow, key: string): string {
 }
 
 /** Read a nullable string column, treating both SQL null and a missing column as absent. */
-function readOptionalString(row: RuntimeRow, key: string): string | undefined {
+export function readOptionalString(row: RuntimeRow, key: string): string | undefined {
   return row[key] == null ? undefined : readString(row, key);
 }
 
@@ -64,6 +135,7 @@ export function readRuntimeTokenRow(row: RuntimeRow): RuntimeTokenRecord {
     allowedProxies: parseJson(readString(row, "allowed_proxies")),
     allowedConnections: parseJson(readOptionalString(row, "allowed_connections") ?? "[]"),
     allowedTriggers: parseJson(readString(row, "allowed_triggers")),
+    allowedGit: parseJson(readString(row, "allowed_git")),
     createdAt: readString(row, "created_at"),
     lastUsedAt: readOptionalString(row, "last_used_at"),
     scope: readOptionalString(row, "scope"),

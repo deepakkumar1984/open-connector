@@ -11,13 +11,14 @@ import {
 } from "../../core/cast.ts";
 import {
   createProviderTimeout,
+  defaultProviderRequestTimeoutMs,
+  isAbortLikeError,
+  providerInputError,
   ProviderRequestError,
   providerUserAgent,
-  providerInputError,
-  defaultProviderRequestTimeoutMs,
 } from "../provider-runtime.ts";
 
-export interface PayrexxCredentialCheck {
+interface PayrexxCredentialCheck {
   providerAccountId?: string;
   accountLabel: string;
   providerScopes: string[];
@@ -42,7 +43,7 @@ interface PayrexxResponse {
   message?: unknown;
 }
 
-export const payrexxActionHandlers: ProviderActionHandlers<"payrexx", PayrexxHandler> = {
+const payrexxActionHandlers: ProviderActionHandlers<"payrexx", PayrexxHandler> = {
   async list_payment_providers(input, fetcher) {
     const payload = await requestPayrexxJson({
       path: "/PaymentProvider/",
@@ -211,7 +212,7 @@ async function requestPayrexxJson(input: {
     return payload;
   } catch (error) {
     if (error instanceof ProviderRequestError) throw error;
-    if (timeout.didTimeout() && isAbortError(error)) {
+    if (timeout.didTimeout() && isAbortLikeError(error)) {
       throw new ProviderRequestError(
         502,
         `payrexx request timed out after ${Math.ceil(defaultProviderRequestTimeoutMs / 1000)} seconds`,
@@ -315,10 +316,6 @@ function requirePositiveInteger(value: unknown, fieldName: string) {
 function booleanAsInteger(value: unknown) {
   const boolean = optionalBoolean(value);
   return boolean === undefined ? undefined : boolean ? 1 : 0;
-}
-
-function isAbortError(error: unknown) {
-  return error instanceof DOMException && error.name === "AbortError";
 }
 
 function readErrorMessage(error: unknown) {

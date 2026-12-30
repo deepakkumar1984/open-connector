@@ -12,7 +12,7 @@ import {
 import { requireApiKeyCredential } from "../provider-credentials.ts";
 import { defineProviderExecutors } from "../provider-executors.ts";
 import { defineProviderProxy } from "../provider-proxy.ts";
-import { providerInputError, ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
+import { isAbortLikeError, providerInputError, ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
 
 const service = "baremetrics";
 const baremetricsApiBaseUrl = "https://api.baremetrics.com";
@@ -20,7 +20,7 @@ const baremetricsApiBaseUrl = "https://api.baremetrics.com";
 type BaremetricsActionHandler = (input: Record<string, unknown>, context: ApiKeyProviderContext) => Promise<unknown>;
 type BaremetricsPhase = "validate" | "execute";
 
-export const baremetricsActionHandlers: ProviderActionHandlers<"baremetrics", BaremetricsActionHandler> = {
+const baremetricsActionHandlers: ProviderActionHandlers<"baremetrics", BaremetricsActionHandler> = {
   list_sources(_input, context) {
     return listSources(context);
   },
@@ -371,7 +371,7 @@ async function baremetricsRequestJson(
     payload = await readBaremetricsPayload(response);
   } catch (error) {
     throw new ProviderRequestError(
-      isAbortError(error) ? 504 : 502,
+      isAbortLikeError(error) ? 504 : 502,
       error instanceof Error ? `Baremetrics request failed: ${error.message}` : "Baremetrics request failed",
     );
   }
@@ -431,8 +431,4 @@ function extractBaremetricsErrorMessage(payload: unknown): string | undefined {
 function readArray(payload: unknown, key: string): unknown[] {
   const value = recordOrEmpty(payload)[key];
   return Array.isArray(value) ? value : [];
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
 }

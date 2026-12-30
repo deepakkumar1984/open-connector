@@ -1,6 +1,11 @@
 import { optionalInteger, optionalRecord, optionalString } from "../../core/cast.ts";
 import { jsonObject } from "../../core/request.ts";
-import { createProviderTimeout, ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
+import {
+  createProviderTimeout,
+  isAbortLikeError,
+  ProviderRequestError,
+  providerUserAgent,
+} from "../provider-runtime.ts";
 
 const coderpadApiBaseUrl = "https://app.coderpad.io";
 
@@ -161,7 +166,7 @@ async function requestCoderpadJson(input: CoderpadRequestInput): Promise<unknown
     return payload;
   } catch (error) {
     if (error instanceof ProviderRequestError) throw error;
-    if (timeoutHandle.didTimeout() || isAbortError(error)) {
+    if (timeoutHandle.didTimeout() || isAbortLikeError(error)) {
       throw new ProviderRequestError(504, "CoderPad request timed out");
     }
     throw new ProviderRequestError(
@@ -218,9 +223,3 @@ function requireInteger(value: unknown, fieldName: string) {
   if (parsed == null) throw new ProviderRequestError(400, `${fieldName} is required`);
   return parsed;
 }
-
-function isAbortError(error: unknown) {
-  return error instanceof DOMException && error.name === "AbortError";
-}
-
-export { coderpadApiBaseUrl };

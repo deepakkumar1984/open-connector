@@ -6,7 +6,9 @@ import {
   looseArray,
   nullableBoolean,
   nullableRawString,
+  optionalBoundedInteger,
   optionalIntegerLike,
+  optionalNonNegativeInteger,
   optionalIntegerOrNull,
   optionalNumberLike,
   optionalStringArray,
@@ -16,8 +18,11 @@ import {
   recordOrEmpty,
   requiredArray,
   requiredBoolean,
+  requiredBoundedInteger,
+  requiredNonNegativeInteger,
   requiredNumber,
   requiredRawString,
+  requiredSafeInteger,
   requiredStringArray,
 } from "./cast.ts";
 
@@ -103,6 +108,21 @@ describe("cast helpers", () => {
     expect(() => requiredRawString(1, "value")).toThrow("value must be a string");
   });
 
+  it("requires a non-negative safe integer without coercion", () => {
+    expect(requiredNonNegativeInteger(0, "count")).toBe(0);
+    expect(requiredNonNegativeInteger(Number.MAX_SAFE_INTEGER, "count")).toBe(Number.MAX_SAFE_INTEGER);
+    for (const value of [-1, 1.5, "1", Number.MAX_SAFE_INTEGER + 1, undefined, null]) {
+      expect(() => requiredNonNegativeInteger(value, "count")).toThrow("count must be a non-negative safe integer");
+    }
+  });
+
+  it("optionally reads a non-negative safe integer", () => {
+    expect(optionalNonNegativeInteger(undefined, "count")).toBeUndefined();
+    expect(optionalNonNegativeInteger(0, "count")).toBe(0);
+    expect(() => optionalNonNegativeInteger(-1, "count")).toThrow("count must be a non-negative safe integer");
+    expect(() => optionalNonNegativeInteger(null, "count")).toThrow("count must be a non-negative safe integer");
+  });
+
   it("requires a boolean without coercion", () => {
     expect(requiredBoolean(false, "enabled")).toBe(false);
     expect(() => requiredBoolean(0, "enabled")).toThrow("enabled must be a boolean");
@@ -172,4 +192,16 @@ it("requires arrays without filtering provider-defined elements", () => {
   expect(requiredArray([], "data")).toEqual([]);
   for (const value of [null, undefined, {}, "[]"])
     expect(() => requiredArray(value, "data", (message) => new Error(message))).toThrow("data must be an array");
+});
+
+it("reads safe and bounded integers without accepting numeric strings", () => {
+  expect(requiredSafeInteger(-2, "score")).toBe(-2);
+  expect(() => requiredSafeInteger(2.5, "score")).toThrow("score must be an integer");
+  expect(() => requiredSafeInteger("2", "score")).toThrow("score must be an integer");
+  expect(() => requiredSafeInteger(Number.MAX_SAFE_INTEGER + 1, "score")).toThrow("score must be an integer");
+  expect(requiredBoundedInteger(7, "days", 0, 30)).toBe(7);
+  expect(() => requiredBoundedInteger(31, "days", 0, 30)).toThrow("days must be an integer between 0 and 30");
+  expect(optionalBoundedInteger(undefined, "days", 0, 30)).toBeUndefined();
+  expect(optionalBoundedInteger(0, "days", 0, 30)).toBe(0);
+  expect(() => optionalBoundedInteger(null, "days", 0, 30)).toThrow("days must be an integer between 0 and 30");
 });

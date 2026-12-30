@@ -12,7 +12,7 @@ import {
 import { requireApiKeyCredential } from "../provider-credentials.ts";
 import { defineProviderExecutors } from "../provider-executors.ts";
 import { defineProviderProxy } from "../provider-proxy.ts";
-import { providerInputError, ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
+import { isAbortLikeError, providerInputError, ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
 
 const service = "ayrshare";
 const ayrshareBaseUrl = "https://api.ayrshare.com/api";
@@ -26,7 +26,7 @@ type AyrshareRequestPhase = "validate" | "execute";
 type AyrshareMethod = "DELETE" | "GET" | "PATCH" | "POST" | "PUT";
 type AyrshareActionHandler = (input: Record<string, unknown>, context: AyrshareContext) => Promise<unknown>;
 
-export const ayrshareActionHandlers: ProviderActionHandlers<"ayrshare", AyrshareActionHandler> = {
+const ayrshareActionHandlers: ProviderActionHandlers<"ayrshare", AyrshareActionHandler> = {
   get_user_profile(input, context) {
     return getUserProfile(input, context);
   },
@@ -433,7 +433,7 @@ async function requestAyrshareJson(
     payload = await readAyrsharePayload(response);
   } catch (error) {
     throw new ProviderRequestError(
-      isAbortError(error) ? 504 : 502,
+      isAbortLikeError(error) ? 504 : 502,
       error instanceof Error ? `Ayrshare request failed: ${error.message}` : "Ayrshare request failed",
     );
   }
@@ -589,8 +589,4 @@ function collectSuffixNumbers(object: Record<string, unknown>, suffix: string): 
 
 function uncapitalizeFirst(value: string): string {
   return value ? `${value[0]?.toLowerCase()}${value.slice(1)}` : value;
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
 }

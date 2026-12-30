@@ -218,22 +218,22 @@ function minimaxHeaders(apiKey: string, headers: Record<string, string>): Record
 
 function normalizeMinimaxBody(input: Record<string, unknown>): Record<string, unknown> {
   const model = input.model === undefined ? minimaxTextModels[0] : requiredInputString(input.model, "model");
-  if (model === minimaxTextModels[0]) {
+  const adaptiveOnly = model === "MiniMax-M3.1-Flash" || model === "MiniMax-M4";
+  if (adaptiveOnly) {
     const effort = optionalRecord(input.reasoning)?.effort;
     if (effort !== undefined && !["low", "medium", "high", "xhigh", "max"].includes(String(effort))) {
-      throw providerInputError("MiniMax-M3.1-Flash reasoning.effort must be low, medium, high, xhigh, or max");
+      throw providerInputError(`${model} reasoning.effort must be low, medium, high, xhigh, or max`);
     }
     if (input.service_tier !== undefined) {
-      throw providerInputError("MiniMax-M3.1-Flash does not support service_tier");
+      throw providerInputError(`${model} does not support service_tier`);
     }
   }
   return compactObject({
     ...input,
     model,
-    reasoning:
-      model === minimaxTextModels[0]
-        ? { ...optionalRecord(input.reasoning), effort: optionalRecord(input.reasoning)?.effort ?? "max" }
-        : input.reasoning,
+    reasoning: adaptiveOnly
+      ? { ...optionalRecord(input.reasoning), effort: optionalRecord(input.reasoning)?.effort ?? "max" }
+      : input.reasoning,
     input: typeof input.input === "string" ? input.input.trim() : input.input,
     instructions: trimString(input.instructions),
     prompt_cache_key: trimString(input.prompt_cache_key),
@@ -385,7 +385,10 @@ function mapMinimaxError(status: number, payload: Record<string, unknown>, respo
   if (status === 401 || status === 403 || errorCode === "1004" || errorCode === "2049") {
     return new ProviderRequestError(401, message, details);
   }
-  if (status === 429 || errorCode === "1002" || errorCode === "1008" || errorCode === "1039") {
+  if (status === 402 || errorCode === "1008" || errorCode === "2053") {
+    return new ProviderRequestError(402, message, details, "insufficient_credit");
+  }
+  if (status === 429 || errorCode === "1002" || errorCode === "1039") {
     return new ProviderRequestError(429, message, details);
   }
   if (status >= 400 && status < 500) {

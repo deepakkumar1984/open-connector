@@ -19,9 +19,10 @@ import {
 import { defineApiKeyProviderExecutors } from "../provider-executors.ts";
 import { defineProviderProxy } from "../provider-proxy.ts";
 import {
+  defaultProviderRequestTimeoutMs,
+  isAbortLikeError,
   ProviderRequestError,
   providerUserAgent,
-  defaultProviderRequestTimeoutMs,
   withRetryAfterSeconds,
 } from "../provider-runtime.ts";
 
@@ -31,7 +32,7 @@ const rocketReachApiBaseUrl = "https://api.rocketreach.co/api/v2";
 type RocketReachQueryValue = string | number | boolean | Array<string | number> | undefined;
 type RocketReachActionHandler = (input: Record<string, unknown>, context: ApiKeyProviderContext) => Promise<unknown>;
 
-export const rocketReachActionHandlers: ProviderActionHandlers<"rocket_reach", RocketReachActionHandler> = {
+const rocketReachActionHandlers: ProviderActionHandlers<"rocket_reach", RocketReachActionHandler> = {
   get_account(_input, context) {
     return getAccount(context);
   },
@@ -407,7 +408,7 @@ async function requestRocketReachJson(input: {
     }
     return payload;
   } catch (error) {
-    if (timedOut && error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
+    if (timedOut && isAbortLikeError(error)) {
       throw new ProviderRequestError(
         502,
         `rocket_reach ${input.path} request timed out after ${Math.ceil(defaultProviderRequestTimeoutMs / 1000)} seconds`,

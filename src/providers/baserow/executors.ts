@@ -12,7 +12,7 @@ import {
 import { requireApiKeyCredential } from "../provider-credentials.ts";
 import { defineProviderExecutors } from "../provider-executors.ts";
 import { defineProviderProxy } from "../provider-proxy.ts";
-import { ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
+import { isAbortLikeError, ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
 
 const service = "baserow";
 const baserowApiBaseUrl = "https://api.baserow.io";
@@ -21,7 +21,7 @@ const baserowValidationPath = "/api/database/tables/all-tables/";
 type BaserowPhase = "validate" | "execute";
 type BaserowActionHandler = (input: Record<string, unknown>, context: ApiKeyProviderContext) => Promise<unknown>;
 
-export const baserowActionHandlers: ProviderActionHandlers<"baserow", BaserowActionHandler> = {
+const baserowActionHandlers: ProviderActionHandlers<"baserow", BaserowActionHandler> = {
   async list_tables(_input, context) {
     const tables = asObjectArray(
       await requestBaserowJson({
@@ -228,7 +228,7 @@ async function requestBaserowJson(input: {
     });
   } catch (error) {
     throw new ProviderRequestError(
-      isAbortError(error) ? 504 : 502,
+      isAbortLikeError(error) ? 504 : 502,
       error instanceof Error ? `Baserow request failed: ${error.message}` : "Baserow request failed",
     );
   }
@@ -340,8 +340,4 @@ function readFilters(input: Record<string, unknown>): string | undefined {
 
 function asObjectArray(value: unknown): Array<Record<string, unknown>> {
   return Array.isArray(value) ? value.map((item) => recordOrEmpty(item)) : [];
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
 }

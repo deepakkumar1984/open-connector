@@ -51,7 +51,7 @@ interface SeedanceToolInput {
   type: "web_search";
 }
 
-export interface SeedanceSubmitInput {
+interface SeedanceSubmitInput {
   model: string;
   prompt?: string;
   omniReferenceTaskType?: "auto" | "reference" | "edit" | "extend";
@@ -64,7 +64,7 @@ export interface SeedanceSubmitInput {
   generateAudio: boolean;
   tools?: SeedanceToolInput[];
   safetyIdentifier?: string;
-  resolution: "480p" | "720p" | "1080p";
+  resolution: "480p" | "720p" | "1080p" | "4k";
   ratio: "16:9" | "4:3" | "1:1" | "3:4" | "9:16" | "21:9" | "adaptive";
   duration: number;
   seed?: number;
@@ -154,7 +154,20 @@ export async function validateSeedanceCredential(
   };
 }
 
-export function readSeedanceSubmitInput(input: Record<string, unknown>): SeedanceSubmitInput {
+const seedanceModelResolutions = new Map<string, readonly string[]>([
+  ["doubao-seedance-2-5-260628", ["480p", "720p", "1080p", "4k"]],
+  ["doubao-seedance-2-6-261215", ["720p", "1080p", "4k"]],
+  ["doubao-seedance-2-6-flash-261215", ["720p", "1080p"]],
+]);
+
+function validateModelResolution(model: string, resolution: string): void {
+  const allowed = seedanceModelResolutions.get(model);
+  if (allowed && !allowed.includes(resolution)) {
+    throw new ProviderRequestError(400, `${model} only supports ${allowed.join(", ")} resolution`);
+  }
+}
+
+function readSeedanceSubmitInput(input: Record<string, unknown>): SeedanceSubmitInput {
   const images = readImages(input.images);
   const videos = readVideos(input.videos);
   const audios = readAudios(input.audios);
@@ -173,7 +186,8 @@ export function readSeedanceSubmitInput(input: Record<string, unknown>): Seedanc
       `Seedance 2.0 model ${model} is no longer supported; use ${defaultSeedanceModel}`,
     );
   }
-  const resolution = readEnum(input.resolution, "resolution", ["480p", "720p", "1080p"], "720p");
+  const resolution = readEnum(input.resolution, "resolution", ["480p", "720p", "1080p", "4k"], "720p");
+  validateModelResolution(model, resolution);
   const ratio = readEnum(input.ratio, "ratio", ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"], "adaptive");
   const omniReferenceTaskType = readEnum(input.omniReferenceTaskType, "omniReferenceTaskType", [
     "auto",
@@ -186,7 +200,7 @@ export function readSeedanceSubmitInput(input: Record<string, unknown>): Seedanc
   }
   const duration = optionalInteger(input.duration) ?? (omniReferenceTaskType === "edit" ? -1 : 5);
   if (duration !== -1 && (duration < 4 || duration > 30)) {
-    throw new ProviderRequestError(400, "Seedance 2.5 duration must be -1 or an integer between 4 and 30");
+    throw new ProviderRequestError(400, "Seedance duration must be -1 or an integer between 4 and 30");
   }
   validateImageModes(images, videos, audios, ratio, omniReferenceTaskType, duration);
 
@@ -211,7 +225,7 @@ export function readSeedanceSubmitInput(input: Record<string, unknown>): Seedanc
   };
 }
 
-export function buildSeedanceSubmitBody(input: SeedanceSubmitInput): Record<string, unknown> {
+function buildSeedanceSubmitBody(input: SeedanceSubmitInput): Record<string, unknown> {
   const content: Array<Record<string, unknown>> = [];
   if (input.prompt) content.push({ type: "text", text: input.prompt });
   for (const image of input.images) {
@@ -241,7 +255,7 @@ export function buildSeedanceSubmitBody(input: SeedanceSubmitInput): Record<stri
   });
 }
 
-export function normalizeSeedanceTask(payload: unknown, fallbackTaskId: string): Record<string, unknown> {
+function normalizeSeedanceTask(payload: unknown, fallbackTaskId: string): Record<string, unknown> {
   const record = requiredResponseRecord(payload, "task response");
   const taskId = optionalString(record.id) ?? fallbackTaskId;
   const status = requiredString(record.status, "status", providerResponseError);
@@ -377,7 +391,7 @@ function validateImageModes(
     throw new ProviderRequestError(400, "frame images cannot be mixed with reference images, videos, or audios");
   }
   if (frameMode && ratio !== "adaptive") {
-    throw new ProviderRequestError(400, "Seedance 2.5 first/last frame mode only supports adaptive ratio");
+    throw new ProviderRequestError(400, "Seedance first/last frame mode only supports adaptive ratio");
   }
   if (frameMode && images.length > 2) throw new ProviderRequestError(400, "frame mode supports at most two images");
   if (lastFrames.length > 0 && (images.length !== 2 || firstFrames.length !== 1 || lastFrames.length !== 1)) {

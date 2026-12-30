@@ -19,6 +19,7 @@ import {
   runWithProviderHttpDispatch,
 } from "../core/provider-http-dispatch.ts";
 import { encodePathSegment, readBoundedResponseBytes } from "../core/request.ts";
+import { isCloudflareWorkerRuntime } from "../core/runtime-execution.ts";
 
 /**
  * Fetch-compatible function accepted by provider runtime helpers and tests.
@@ -31,7 +32,7 @@ export interface ProviderRequestContext {
   signal?: AbortSignal;
 }
 
-export interface ProviderFetchOptions {
+interface ProviderFetchOptions {
   /** Bind runtime policy; private targets still require the transport's allowPrivateNetwork opt-in. */
   network?: ProviderNetworkPolicy;
   /** Base transport; defaults to the global fetch. A guarded fetch is unwrapped so guards never stack. */
@@ -188,13 +189,14 @@ export function requiredResponseRecord(value: unknown, label: string): Record<st
   return requiredRecord(value, label, providerResponseError);
 }
 
-export interface ProviderTimeout {
+interface ProviderTimeout {
   signal: AbortSignal;
   didTimeout(): boolean;
   cleanup(): void;
 }
 
-export const defaultProviderJsonMaxResponseBytes: number = 20 * 1024 * 1024;
+// Cloudflare Workers isolates have much tighter memory headroom than Node.js.
+export const defaultProviderJsonMaxResponseBytes: number = (isCloudflareWorkerRuntime() ? 4 : 20) * 1024 * 1024;
 
 const defaultProviderErrorMaxResponseBytes = 64 * 1024;
 
@@ -265,7 +267,7 @@ export function isAbortSignalError(signal: AbortSignal | undefined, error: unkno
 /**
  * Options for {@link runProviderRequest}.
  */
-export interface ProviderRequestOptions {
+interface ProviderRequestOptions {
   /** Caller signal, usually the execution context's; aborting it aborts the request. */
   signal?: AbortSignal;
   /** Provider-local budget for the whole request; defaults to 30 seconds. */

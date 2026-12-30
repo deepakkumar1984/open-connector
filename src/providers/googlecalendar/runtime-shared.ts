@@ -2,17 +2,18 @@ import type { ProviderFetch } from "../provider-runtime.ts";
 
 import { optionalRecord, optionalString as asOptionalString, pickOptionalString } from "../../core/cast.ts";
 import {
-  providerUserAgent,
-  ProviderRequestError,
-  withRetryAfterSeconds,
   defaultProviderRequestTimeoutMs,
+  isAbortLikeError,
+  ProviderRequestError,
+  providerUserAgent,
+  withRetryAfterSeconds,
 } from "../provider-runtime.ts";
 
 export const googlecalendarApiBaseUrl = "https://www.googleapis.com/calendar/v3";
 
-export type GooglecalendarQueryValue = string | readonly string[] | undefined;
+type GooglecalendarQueryValue = string | readonly string[] | undefined;
 
-export interface GooglecalendarRequestInput {
+interface GooglecalendarRequestInput {
   accessToken: string;
   fetcher: ProviderFetch;
   signal?: AbortSignal;
@@ -162,7 +163,7 @@ async function googleFetchWithTimeout(
       signal: controller.signal,
     });
   } catch (error) {
-    if (didTimeout && error instanceof DOMException && error.name === "AbortError") {
+    if (didTimeout && isAbortLikeError(error)) {
       throw new ProviderRequestError(
         502,
         `${service} request timed out after ${Math.max(1, Math.ceil(timeoutMs / 1000))} seconds`,

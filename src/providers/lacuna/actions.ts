@@ -22,31 +22,52 @@ const searchFilterTypeSchema = s.stringEnum("The normalized entity type applied 
   "institution",
   "venue",
   "hypothesis",
+  "resource",
+  "benchmark",
 ]);
 const entityIdSchema = s.union(
   [s.nonEmptyString("A Lacuna entity identifier."), s.positiveInteger("A numeric Lacuna entity identifier.")],
   { description: "The Lacuna entity identifier." },
 );
 const entityUrlSchema = s.url("The canonical Lacuna page URL for the entity.");
+const searchResultTypeSchema = s.stringEnum("The Lacuna entity type of the search result.", [
+  "paper",
+  "cluster",
+  "direction",
+  "author",
+  "institution",
+  "venue",
+  "hypothesis",
+  "resource",
+  "benchmark",
+]);
 const searchResultSchema = s.looseRequiredObject(
   "One Lacuna search result. Additional fields depend on the entity type.",
   {
-    type: entityTypeSchema,
+    type: searchResultTypeSchema,
     id: s.nonEmptyString("The Lacuna entity identifier."),
     score: s.number("The relevance score reported by Lacuna."),
-    url: entityUrlSchema,
-    title: s.string("The paper, direction, venue, or hypothesis title when present."),
-    name: s.string("The author or institution name when present."),
-    year: s.integer("The publication year when present."),
+    url: s.url(
+      "The canonical Lacuna page URL for the entity. Resource results link to the external repository, dataset, or model page and carry the Lacuna page in context_url.",
+    ),
+    title: s.string("The paper, direction, venue, hypothesis, resource, or benchmark title when present."),
+    name: s.string("The author, institution, venue, or benchmark name when present."),
+    year: s.nullableInteger("The publication year when present."),
   },
   { optional: ["title", "name", "year"] },
 );
-const searchOutputSchema = s.requiredObject("A page of Lacuna search results.", {
-  query: s.string("The normalized search query."),
-  type_filter: searchFilterTypeSchema,
-  total_results: s.nonNegativeInteger("The total number of matching Lacuna entities."),
-  results: s.array("The matching Lacuna entities.", searchResultSchema),
-});
+const searchOutputSchema = s.looseRequiredObject(
+  "A page of Lacuna search results.",
+  {
+    query: s.string("The normalized search query."),
+    type_filter: searchFilterTypeSchema,
+    total_results: s.nonNegativeInteger("The total number of matching Lacuna entities."),
+    exact_match_type: s.string("The entity type whose name or title matched the query exactly, when present."),
+    partial_match: s.boolean("Whether the results only partially match the query, when present."),
+    results: s.array("The matching Lacuna entities.", searchResultSchema),
+  },
+  { optional: ["exact_match_type", "partial_match"] },
+);
 
 const paperSummarySchema = s.looseRequiredObject(
   "A compact Lacuna paper record. Additional fields may be present in full views.",
@@ -182,7 +203,7 @@ export const lacunaActions: ActionDefinition[] = [
     name: "search",
     operationType: "read",
     description:
-      "Search Lacuna's machine-learning research map for papers, research directions, authors, venues, institutions, or generated hypotheses.",
+      "Search Lacuna's machine-learning research map for papers, research directions, authors, venues, institutions, resources, benchmarks, or generated hypotheses.",
     inputSchema: s.object(
       "Input parameters for searching Lacuna.",
       {
@@ -203,6 +224,8 @@ export const lacunaActions: ActionDefinition[] = [
           "venues",
           "hypothesis",
           "hypotheses",
+          "resource",
+          "benchmark",
           "proposal",
           "proposals",
         ]),
@@ -220,7 +243,7 @@ export const lacunaActions: ActionDefinition[] = [
           "bm25_title_abstract",
         ]),
         fields: s.nonEmptyString(
-          "Optional comma-separated lexical fields with optional weights, such as title^4,abstract. Each field must exist on the searched type: title (paper, cluster, venue, hypothesis), abstract/summary/concepts (paper), name (author, institution, venue), top_names (cluster, hypothesis), venue (paper, venue).",
+          "Optional comma-separated lexical fields with optional weights, such as title^4,abstract. Each field must exist on the searched type: title (paper, cluster, venue, hypothesis, resource, benchmark), abstract/summary/concepts (paper), name (author, institution, venue), top_names (cluster, hypothesis), venue (paper, venue).",
         ),
       },
       {

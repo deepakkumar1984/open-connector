@@ -9,16 +9,17 @@ import {
 } from "../../core/cast.ts";
 import {
   createProviderTimeout,
-  providerUserAgent,
-  ProviderRequestError,
+  isAbortLikeError,
   providerInputError,
+  ProviderRequestError,
   providerResponseError,
+  providerUserAgent,
 } from "../provider-runtime.ts";
 
 const saucelabsDataCenters = ["us-west-1", "us-east-4", "eu-central-1"] as const;
 type SaucelabsDataCenter = (typeof saucelabsDataCenters)[number];
 
-export type SaucelabsCredential = {
+type SaucelabsCredential = {
   apiKey: string;
   username: string;
   dataCenter: SaucelabsDataCenter;
@@ -259,7 +260,7 @@ async function requestSaucelabs(input: {
     return payload;
   } catch (error) {
     if (error instanceof ProviderRequestError) throw error;
-    if (timeout.didTimeout() || (error instanceof DOMException && error.name === "AbortError")) {
+    if (timeout.didTimeout() || isAbortLikeError(error)) {
       throw new ProviderRequestError(504, "Sauce Labs request timed out");
     }
     throw new ProviderRequestError(

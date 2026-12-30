@@ -1,8 +1,13 @@
 import { optionalBoolean, optionalInteger, optionalRecord, optionalString } from "../../core/cast.ts";
 import { jsonObject } from "../../core/request.ts";
-import { createProviderTimeout, ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
+import {
+  createProviderTimeout,
+  isAbortLikeError,
+  ProviderRequestError,
+  providerUserAgent,
+} from "../provider-runtime.ts";
 
-export const skyvernApiBaseUrl = "https://api.skyvern.com";
+const skyvernApiBaseUrl = "https://api.skyvern.com";
 type SkyvernRequestPhase = "validate" | "execute";
 
 export async function validateSkyvernCredential(apiKey: string, fetcher: typeof fetch): Promise<void> {
@@ -205,7 +210,7 @@ async function requestSkyvernJson(input: {
     return payload;
   } catch (error) {
     if (error instanceof ProviderRequestError) throw error;
-    if (timeout.didTimeout() || (error instanceof Error && error.name === "AbortError")) {
+    if (timeout.didTimeout() || isAbortLikeError(error)) {
       throw new ProviderRequestError(504, "Skyvern request timed out");
     }
     throw new ProviderRequestError(

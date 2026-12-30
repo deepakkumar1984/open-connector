@@ -1,7 +1,7 @@
 import type { ExecutionContext, ResolvedCredential } from "../../core/types.ts";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { setDefaultGuardedFetchDnsLookup } from "../../core/guarded-fetch.ts";
+import { beforeEach, describe, expect, it } from "vitest";
+import { setupProviderFetchTest, stubFetch } from "../provider-test-fetch.ts";
 import { executors } from "./executors.ts";
 
 const credential: Extract<ResolvedCredential, { authType: "api_key" }> = {
@@ -16,21 +16,7 @@ const context: ExecutionContext = {
   getCredential: async () => credential,
 };
 
-afterEach(() => {
-  setDefaultGuardedFetchDnsLookup(undefined);
-  vi.unstubAllGlobals();
-});
-
-function stubFetch(handler: (request: Request) => Response | Promise<Response>) {
-  const calls: Request[] = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = input instanceof Request ? input : new Request(input, init);
-    calls.push(request);
-    return handler(request);
-  });
-  setDefaultGuardedFetchDnsLookup(async () => [{ address: "93.184.216.34", family: 4 }]);
-  return calls;
-}
+beforeEach(setupProviderFetchTest);
 
 describe("fal_ai.submit_queue_request", () => {
   it("submits the model input to the full model path and returns the queue URLs fal reports", async () => {
@@ -308,6 +294,48 @@ describe("fal_ai.cancel_queue_request", () => {
     expect(result).toMatchObject({
       ok: false,
       error: { code: "invalid_input", message: expect.stringContaining("ALREADY_COMPLETED") },
+    });
+  });
+
+  it("preserves non-JSON error response bodies instead of falling back to the generic status message", async () => {
+    stubFetch(() => new Response("  upstream gateway timeout  ", { status: 502 }));
+
+    const result = await executors["fal_ai.cancel_queue_request"]!(
+      { cancelUrl: "https://queue.fal.run/fal-ai/flux/requests/req-1/cancel" },
+      context,
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "provider_error", message: "upstream gateway timeout" },
+    });
+  });
+
+  it("falls back to the generic status message when an error response body is empty", async () => {
+    stubFetch(() => new Response("", { status: 503 }));
+
+    const result = await executors["fal_ai.cancel_queue_request"]!(
+      { cancelUrl: "https://queue.fal.run/fal-ai/flux/requests/req-1/cancel" },
+      context,
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "provider_error", message: "fal_ai request failed with 503" },
+    });
+  });
+
+  it("falls back to the generic status message for non-object JSON error payloads", async () => {
+    stubFetch(() => new Response("null", { status: 500, headers: { "content-type": "application/json" } }));
+
+    const result = await executors["fal_ai.cancel_queue_request"]!(
+      { cancelUrl: "https://queue.fal.run/fal-ai/flux/requests/req-1/cancel" },
+      context,
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "provider_error", message: "fal_ai request failed with 500" },
     });
   });
 });

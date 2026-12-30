@@ -364,22 +364,22 @@ export const chatGPTMonitorRequest: JsonSchema = {
         },
         rawResponse: {
           description:
-            "Include ChatGPT's raw response payload. Paid add-on: one flat +2 credits covers any combination of `rawResponse`, `searchQueries`, `ads` and `shopping` ([pricing](/guides/providers#chatgpt-additional-features)).",
+            "Include ChatGPT's raw response payload. Included in the base price ([pricing](/guides/providers#chatgpt-additional-features)).",
           type: "boolean",
         },
         searchQueries: {
           description:
-            "Include the query fan-out ChatGPT used to generate the response. Paid add-on: one flat +2 credits covers any combination of `rawResponse`, `searchQueries`, `ads` and `shopping` ([pricing](/guides/providers#chatgpt-additional-features)).",
+            "Include the query fan-out ChatGPT used to generate the response. Included in the base price ([pricing](/guides/providers#chatgpt-additional-features)).",
           type: "boolean",
         },
         ads: {
           description:
-            "Include ads displayed in ChatGPT response. ChatGPT currently shows ads only in answers to a follow-up prompt, and far more often on the legacy interface: send `prompt` as an array with `legacy: true`. Paid add-on: one flat +2 credits covers any combination of `rawResponse`, `searchQueries`, `ads` and `shopping` ([pricing](/guides/providers#chatgpt-additional-features)).",
+            "Include ads displayed in ChatGPT response. ChatGPT currently shows ads only in answers to a follow-up prompt, and far more often on the legacy interface: send `prompt` as an array with `legacy: true`. Included in the base price ([pricing](/guides/providers#chatgpt-additional-features)).",
           type: "boolean",
         },
         shopping: {
           description:
-            "Include shopping cards and inline products with pricing and offers. Paid add-on: one flat +2 credits covers any combination of `rawResponse`, `searchQueries`, `ads` and `shopping` ([pricing](/guides/providers#chatgpt-additional-features)).",
+            "Include shopping cards and inline products with pricing and offers. Adds 0.5 credits for each product whose offers load ([pricing](/guides/providers#chatgpt-additional-features)).",
           type: "boolean",
         },
       },
@@ -478,10 +478,15 @@ export const googleMonitorRequest: JsonSchema = {
     },
     pages: {
       description:
-        "Number of search results pages to scrape (1-10). Paid add-on: +2 credits per page after the first ([pricing](/guides/providers#google-search-multi-page-pricing)). Cannot be combined with 'url' — in that shape, depth comes from the URL's 'num' (rounded up to whole pages of 10, capped at 10 pages).",
+        "Number of search results pages to scrape (1-10). Without `infiniteScroll`, at most 3 on every device: Google asks for sign-in on page 4 and later, so a request past result 30 returns a 400. With `infiniteScroll` on a phone, up to 10. Paid add-on: +2 credits per page after the first ([pricing](/guides/providers#google-search-multi-page-pricing)). Cannot be combined with 'url' — in that shape, depth comes from the URL's 'num' (rounded up to whole pages of 10, capped at 10 pages).",
       type: "integer",
       minimum: 1,
       maximum: 10,
+    },
+    infiniteScroll: {
+      description:
+        "Phones only (`device` `mobile`, `ios` or `android`; `desktop` returns a 400). Loads pages 2 to `pages` below page 1, as Google's phone page does when you press \"More search results\", and returns them as one page. This is the only way to get results past page 3. Every result has `page` 1 and `position` counts on from 1. With 'url', depth comes from 'num', and a 'start' above 0 returns a 400. Costs the same as the same number of `pages`.",
+      type: "boolean",
     },
     include: {
       description: "Optional flags for including additional response data",

@@ -10,7 +10,7 @@ Each service has one fixed endpoint and supports multiple connections. Supported
 
 - **No authentication**: tools are discovered when the service is added.
 - **API key / Headers**: define header names and optional prefixes, then enter each connection's values in the existing connection form. For example, `Authorization` with the prefix `Bearer `, or `X-API-Key` with an empty prefix.
-- **OAuth**: Connect discovers authorization endpoints and registers a public PKCE client when supported. By default, the registered client is named `OOMOL Connect`. Set `OOMOL_CONNECT_CUSTOM_MCP_CLIENT_NAME`, `OOMOL_CONNECT_CUSTOM_MCP_CLIENT_LOGO_URI` and `OOMOL_CONNECT_CUSTOM_MCP_CLIENT_URI` to show your own name and links on consent screens. Services registered earlier keep their client. Supply a client ID and optional secret for a pre-registered application. Manual endpoint configuration is available when discovery is unavailable. Authorize an account after registering the service.
+- **OAuth**: Connect discovers authorization endpoints and registers a public PKCE client when supported. By default, the registered client is named `OOMOL Connect`. Set `OOMOL_CONNECT_CUSTOM_MCP_CLIENT_NAME`, `OOMOL_CONNECT_CUSTOM_MCP_CLIENT_LOGO_URI` and `OOMOL_CONNECT_CUSTOM_MCP_CLIENT_URI` to show your own name and links on consent screens. Services registered earlier keep their client. Supply a client ID and optional secret for a pre-registered application. Manual endpoint configuration is available when discovery is unavailable. Manual configuration accepts an optional `authorizationParams` string map that is appended to the authorization request; Google endpoints need `access_type=offline` and `prompt=consent` there to receive refresh tokens. The registered MCP endpoint takes precedence over a custom `resource` parameter, keeping the authorization and token requests consistent. Authorize an account after registering the service.
 
 Client ID Metadata Documents, credentials embedded in URLs, query-parameter keys, stdio servers, and MCP resources/prompts are not supported by this feature. The HTTP transports are Streamable HTTP and legacy SSE. Use the final endpoint URL; redirects are not followed.
 
@@ -38,6 +38,8 @@ These routes require administrator access under the deployment's existing authen
 | GET / PATCH / DELETE | `/api/custom-mcp/{service}`      | Inspect, rename, enable, disable or delete     |
 | POST                 | `/api/custom-mcp/{service}/sync` | Discover tools, optionally with `connectionId` |
 
+Registration accepts an optional `protocolVersion` field that selects the protocol negotiation era for the endpoint. The value is `legacy` or `modern`. Absent means legacy negotiation, the historical default; set `"modern"` for servers that require it. The update route accepts the same field. Omitting it there keeps the stored value, and `"legacy"` resets a service from modern negotiation.
+
 A header-authenticated service can be registered with:
 
 ```json
@@ -45,6 +47,7 @@ A header-authenticated service can be registered with:
   "service": "team_inventory",
   "displayName": "Team inventory",
   "endpoint": "https://inventory.example.com/mcp",
+  "protocolVersion": "modern",
   "auth": {
     "type": "headers",
     "headers": [{ "name": "Authorization", "prefix": "Bearer " }]
@@ -53,3 +56,16 @@ A header-authenticated service can be registered with:
 ```
 
 Create its credentials through the existing connection API using `authType: "custom_credential"` and `values: { "Authorization": "your-token" }`. Tool discovery failures are reported in `syncError` without discarding the saved connection. See `/openapi.json` for management request schemas.
+
+An unauthenticated (`type: "none"`) public remote MCP server can be registered without adding connection credentials, for example [Health Vietnam](https://github.com/healthvietnam/healthvietnam.com) (12 read-only, non-diagnostic medical guide, clinical calculator, and medical directory tools):
+
+```json
+{
+  "service": "health_vietnam",
+  "displayName": "Health Vietnam",
+  "endpoint": "https://healthvietnam.com/mcp",
+  "auth": {
+    "type": "none"
+  }
+}
+```

@@ -4,7 +4,7 @@ import type { CustomMcpService } from "../../custom-mcp/service.ts";
 import { Hono } from "hono";
 import { HttpRequestError, readJsonBody } from "./http-utils.ts";
 
-export interface CustomMcpRoutesOptions {
+interface CustomMcpRoutesOptions {
   mcp: CustomMcpService;
   connections: ConnectionService;
   publicOrigin: string;
@@ -26,7 +26,7 @@ export function createCustomMcpRoutes({ mcp, connections, publicOrigin }: Custom
     const { customMcpUpdateInput } = await import("./custom-mcp-input.ts");
     const parsed = customMcpUpdateInput.safeParse(await readJsonBody(context, 32 * 1024));
     if (!parsed.success) throw new HttpRequestError("invalid_input", parsed.error.issues[0].message);
-    return context.json(await mcp.update(context.req.param("service"), parsed.data.displayName, parsed.data.enabled));
+    return context.json(await mcp.update(context.req.param("service"), parsed.data));
   });
   app.post("/:service/sync", async (context) => {
     const service = context.req.param("service");

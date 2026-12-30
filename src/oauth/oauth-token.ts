@@ -85,7 +85,7 @@ export interface ProviderOAuthRuntime {
   revokeAccessToken?(input: OAuthTokenRevokeInput): Promise<void>;
 }
 
-export interface OAuthTokenRequestOptions {
+interface OAuthTokenRequestOptions {
   clientId: string;
   clientSecret: string;
   responseEnvelope?: OAuth2AuthDefinition["tokenResponseEnvelope"];
@@ -405,7 +405,7 @@ function decodeTokenPayload(bytes: Uint8Array): Record<string, unknown> {
  * platform `cause.code` (`ENOTFOUND`, `ECONNREFUSED`, `CERT_HAS_EXPIRED`, ...),
  * which is usually the part that identifies the failure.
  */
-function describeCause(error: unknown): string {
+export function describeCause(error: unknown): string {
   if (!(error instanceof Error)) {
     return String(error);
   }

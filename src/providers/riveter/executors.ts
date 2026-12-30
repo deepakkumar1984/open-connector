@@ -17,7 +17,12 @@ import {
 } from "../../core/cast.ts";
 import { defineApiKeyProviderExecutors } from "../provider-executors.ts";
 import { defineProviderProxy } from "../provider-proxy.ts";
-import { ProviderRequestError, providerUserAgent, defaultProviderRequestTimeoutMs } from "../provider-runtime.ts";
+import {
+  defaultProviderRequestTimeoutMs,
+  isAbortLikeError,
+  ProviderRequestError,
+  providerUserAgent,
+} from "../provider-runtime.ts";
 
 const service = "riveter";
 const riveterApiBaseUrl = "https://api.riveterhq.com/v1";
@@ -33,7 +38,7 @@ export const proxy: ProviderProxyExecutor = defineProviderProxy({
 
 type RiveterActionHandler = (input: Record<string, unknown>, context: ApiKeyProviderContext) => Promise<unknown>;
 
-export const riveterActionHandlers: ProviderActionHandlers<"riveter", RiveterActionHandler> = {
+const riveterActionHandlers: ProviderActionHandlers<"riveter", RiveterActionHandler> = {
   get_account(_input, context) {
     return requestRiveterObject({
       method: "GET",
@@ -121,7 +126,7 @@ async function requestRiveterObject(input: {
     if (error instanceof ProviderRequestError) {
       throw error;
     }
-    if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
+    if (isAbortLikeError(error)) {
       throw new ProviderRequestError(504, "Riveter request timed out");
     }
     throw new ProviderRequestError(

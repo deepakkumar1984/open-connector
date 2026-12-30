@@ -3,17 +3,18 @@ import type { CredentialValidationResult } from "../../core/types.ts";
 import { compactObject, optionalBoolean, optionalNumber, optionalRecord, optionalString } from "../../core/cast.ts";
 import {
   createProviderTimeout,
-  providerUserAgent,
-  ProviderRequestError,
+  isAbortLikeError,
   providerInputError,
+  ProviderRequestError,
   providerResponseError,
+  providerUserAgent,
 } from "../provider-runtime.ts";
 
-export const deeplApiBaseUrl = "https://api.deepl.com";
-export const deeplApiFreeBaseUrl = "https://api-free.deepl.com";
-export const deeplTranslatePath = "/v2/translate";
-export const deeplLanguagesPath = "/v2/languages";
-export const deeplUsagePath = "/v2/usage";
+const deeplApiBaseUrl = "https://api.deepl.com";
+const deeplApiFreeBaseUrl = "https://api-free.deepl.com";
+const deeplTranslatePath = "/v2/translate";
+const deeplLanguagesPath = "/v2/languages";
+const deeplUsagePath = "/v2/usage";
 
 type DeeplRequestMode = "validate" | "execute";
 type DeeplLanguageType = "source" | "target";
@@ -158,7 +159,7 @@ async function requestDeepl(apiKey: string, input: DeeplRequestInput, fetcher: t
       signal: timeout.signal,
     });
   } catch (error) {
-    if (timeout.didTimeout() || isAbortError(error)) {
+    if (timeout.didTimeout() || isAbortLikeError(error)) {
       throw new ProviderRequestError(504, `DeepL ${input.path} request timed out after 30 seconds`);
     }
     throw new ProviderRequestError(502, `DeepL ${input.path} request failed`);
@@ -398,8 +399,4 @@ function readOptionalIsoDatetime(value: unknown) {
   }
 
   return Number.isNaN(Date.parse(text)) ? undefined : text;
-}
-
-function isAbortError(error: unknown) {
-  return error instanceof Error && error.name === "AbortError";
 }

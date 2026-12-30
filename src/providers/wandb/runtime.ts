@@ -11,9 +11,9 @@ import { optionalRecord, optionalString } from "../../core/cast.ts";
 import { assertPublicHttpUrl, isPrivateNetworkAccessAllowed } from "../../core/request.ts";
 import { withMcpClient } from "../mcp-client.ts";
 import { mapProviderActionSources } from "../provider-executors.ts";
-import { providerUserAgent, ProviderRequestError } from "../provider-runtime.ts";
+import { isAbortLikeError, ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
 
-export interface WandbMcpContext {
+interface WandbMcpContext {
   endpoint: URL;
   apiKey: string;
   availableActions?: ReadonlySet<string>;
@@ -26,7 +26,7 @@ type WandbMcpToolResult = Awaited<ReturnType<Client["callTool"]>>;
 const defaultEndpoint = "https://mcp.withwandb.com/mcp";
 const requestTimeoutMs = 60_000;
 
-export const wandbMcpTools: ProviderActionSources<"wandb", string> = {
+const wandbMcpTools: ProviderActionSources<"wandb", string> = {
   query_weave_traces: "query_weave_traces_tool",
   count_weave_traces: "count_weave_traces_tool",
   resolve_trace_roots: "resolve_trace_roots_tool",
@@ -135,7 +135,7 @@ export function normalizeWandbMcpEndpoint(
   return url;
 }
 
-export async function callWandbMcpTool(
+async function callWandbMcpTool(
   context: WandbMcpContext,
   toolName: string,
   args: Record<string, unknown>,
@@ -281,7 +281,7 @@ function mapWandbMcpError(error: unknown): ProviderRequestError {
   if (error instanceof ProtocolError) {
     return new ProviderRequestError(502, `W&B MCP request failed: ${error.message}`, error);
   }
-  if (isAbortError(error)) {
+  if (isAbortLikeError(error)) {
     return new ProviderRequestError(504, "W&B MCP request timed out", error);
   }
   return new ProviderRequestError(
@@ -289,8 +289,4 @@ function mapWandbMcpError(error: unknown): ProviderRequestError {
     error instanceof Error ? `W&B MCP request failed: ${error.message}` : "W&B MCP request failed",
     error,
   );
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 }

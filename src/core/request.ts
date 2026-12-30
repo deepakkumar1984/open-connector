@@ -98,12 +98,15 @@ export function compactJson(value: unknown): unknown {
   );
 }
 
-export interface BoundedResponseBytesOptions {
+interface BoundedResponseBytesOptions {
   maxBytes: number;
   fieldName: string;
   createError: (message: string) => Error;
   signal?: AbortSignal;
 }
+
+// Cap Content-Length preallocation so an untrusted header cannot reserve huge memory before bytes arrive.
+const maxPreallocatedContentLengthBytes = 1024 * 1024;
 
 /**
  * Read a response body into memory while enforcing a byte limit.
@@ -132,7 +135,8 @@ export async function readBoundedResponseBytes(
     void reader.cancel().catch(() => undefined);
   };
   options.signal?.addEventListener("abort", abort, { once: true });
-  const chunks: Uint8Array[] = [];
+  let preallocated: Uint8Array<ArrayBuffer> | undefined;
+  let chunks: Uint8Array<ArrayBuffer>[] | undefined;
   let totalBytes = 0;
   try {
     while (true) {
@@ -141,18 +145,51 @@ export async function readBoundedResponseBytes(
       if (done) {
         break;
       }
-      totalBytes += value.byteLength;
-      if (totalBytes > options.maxBytes) {
+      const nextTotal = totalBytes + value.byteLength;
+      if (nextTotal > options.maxBytes) {
         void reader.cancel().catch(() => undefined);
         throw options.createError(`${options.fieldName} exceeds ${options.maxBytes} bytes`);
       }
-      chunks.push(value);
+      if (!preallocated && !chunks) {
+        // Defer allocation until the first chunk arrives; return lone chunks zero-copy.
+        if (
+          contentLength !== undefined &&
+          contentLength > value.byteLength &&
+          contentLength <= maxPreallocatedContentLengthBytes
+        ) {
+          preallocated = new Uint8Array(contentLength);
+          preallocated.set(value, 0);
+        } else {
+          chunks = [value];
+        }
+      } else if (preallocated) {
+        if (nextTotal <= preallocated.byteLength) {
+          preallocated.set(value, totalBytes);
+        } else {
+          // Upstream sent more bytes than declared in Content-Length; switch to chunked growth.
+          chunks = [preallocated.slice(0, totalBytes), value];
+          preallocated = undefined;
+        }
+      } else {
+        chunks!.push(value);
+      }
+      totalBytes = nextTotal;
     }
   } finally {
     options.signal?.removeEventListener("abort", abort);
     reader.releaseLock();
   }
 
+  if (preallocated) {
+    // Copy to exact length on early close so callers never retain an oversized backing buffer.
+    return totalBytes === preallocated.byteLength ? preallocated : preallocated.slice(0, totalBytes);
+  }
+  if (!chunks || chunks.length === 0) {
+    return new Uint8Array(0);
+  }
+  if (chunks.length === 1) {
+    return chunks[0]!;
+  }
   const bytes = new Uint8Array(totalBytes);
   let offset = 0;
   for (const chunk of chunks) {
@@ -162,7 +199,7 @@ export async function readBoundedResponseBytes(
   return bytes;
 }
 
-export interface TransitResponseOptions {
+interface TransitResponseOptions {
   /** Optional provider limit, further bounded by the storage limit. */
   maxBytes?: number;
   /** Name the stored transit file carries. */
@@ -334,7 +371,7 @@ const ipv4EmbeddedIpv6Cidrs: Array<[Uint8Array, number, number]> = [
   [ipv6ToBytes("2002::"), 16, 2],
 ];
 
-export interface PublicHttpUrlOptions {
+interface PublicHttpUrlOptions {
   fieldName: string;
   createError: (message: string) => Error;
   /** Allow RFC 1918, shared-address-space, and private hostname targets while retaining reserved-target guards. */

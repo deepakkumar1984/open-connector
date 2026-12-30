@@ -3,7 +3,7 @@ import type { OAuthProviderContext } from "../provider-executors.ts";
 
 import { compactObject, optionalBoolean, optionalRecord, optionalString } from "../../core/cast.ts";
 import { readOAuthScopes } from "../../oauth/oauth-scopes.ts";
-import { downloadUploadSource } from "../provider-files.ts";
+import { createUploadRequestInit, withUploadSource } from "../provider-files.ts";
 import {
   createProviderFetch,
   providerInputError,
@@ -13,7 +13,12 @@ import {
   requiredResponseRecord,
   runProviderRequest,
 } from "../provider-runtime.ts";
-import { buildLinkedinRestHeaders, createLinkedinError, readLinkedinResponse } from "./shared/runtime.ts";
+import {
+  buildLinkedinRestHeaders,
+  createLinkedinError,
+  escapeLinkedinCommentary,
+  readLinkedinResponse,
+} from "./shared/runtime.ts";
 
 export const linkedinApiBaseUrl = "https://api.linkedin.com";
 const linkedinUserinfoUrl = `${linkedinApiBaseUrl}/v2/userinfo`;
@@ -85,57 +90,63 @@ async function uploadLinkedinImage(
 ): Promise<{ imageUrn: string; uploaded: boolean }> {
   const owner = readLinkedinMemberAuthorUrn(input.authorUrn);
   return runProviderRequest({ label: "LinkedIn image upload", signal: context.signal }, async (signal) => {
-    const source = await downloadUploadSource({
-      url: requiredInputString(input.imageUrl, "imageUrl"),
-      fieldName: "imageUrl",
-      fetcher: context.fetcher,
-      signal,
-    });
-    if (source.bytes.length === 0) {
-      throw providerInputError("imageUrl returned an empty file");
-    }
-    const response = await context.fetcher("https://api.linkedin.com/rest/images?action=initializeUpload", {
-      method: "POST",
-      headers: buildLinkedinRestHeaders(context.accessToken),
-      body: JSON.stringify({ initializeUploadRequest: { owner } }),
-      signal,
-    });
-    const payload = await readLinkedinResponse(response);
-    if (!response.ok) throw createLinkedinError(response.status, payload);
-    const value = requiredResponseRecord(optionalRecord(payload)?.value, "LinkedIn image upload");
-    const imageUrn = optionalString(value.image);
-    const uploadUrl = optionalString(value.uploadUrl);
-    if (!imageUrn?.startsWith("urn:li:image:") || !uploadUrl) {
-      throw providerResponseError("LinkedIn image upload response is missing image URN or upload URL");
-    }
-    const target = new URL(uploadUrl);
-    if (
-      target.protocol !== "https:" ||
-      target.hostname !== "www.linkedin.com" ||
-      target.port ||
-      target.username ||
-      target.password ||
-      !target.pathname.startsWith("/dms-uploads/")
-    ) {
-      throw providerResponseError("LinkedIn returned an unsupported image upload URL");
-    }
-    const upload = await createProviderFetch({ fetch: context.fetcher })(target.toString(), {
-      method: "PUT",
-      headers: {
-        "authorization": `Bearer ${context.accessToken}`,
-        "content-type": "application/octet-stream",
+    return withUploadSource(
+      { url: requiredInputString(input.imageUrl, "imageUrl"), fieldName: "imageUrl" },
+      { fetcher: context.fetcher, transitFiles: context.transitFiles, signal },
+      async (source) => {
+        if (source.size === 0) {
+          throw providerInputError("imageUrl returned an empty file");
+        }
+        const response = await context.fetcher("https://api.linkedin.com/rest/images?action=initializeUpload", {
+          method: "POST",
+          headers: buildLinkedinRestHeaders(context.accessToken),
+          body: JSON.stringify({ initializeUploadRequest: { owner } }),
+          signal,
+        });
+        const payload = await readLinkedinResponse(response);
+        if (!response.ok) throw createLinkedinError(response.status, payload);
+        const value = requiredResponseRecord(optionalRecord(payload)?.value, "LinkedIn image upload");
+        const imageUrn = optionalString(value.image);
+        const uploadUrl = optionalString(value.uploadUrl);
+        if (!imageUrn?.startsWith("urn:li:image:") || !uploadUrl) {
+          throw providerResponseError("LinkedIn image upload response is missing image URN or upload URL");
+        }
+        const target = new URL(uploadUrl);
+        if (
+          target.protocol !== "https:" ||
+          target.hostname !== "www.linkedin.com" ||
+          target.port ||
+          target.username ||
+          target.password ||
+          !target.pathname.startsWith("/dms-uploads/")
+        ) {
+          throw providerResponseError("LinkedIn returned an unsupported image upload URL");
+        }
+        const upload = await createProviderFetch({ fetch: context.fetcher })(
+          target.toString(),
+          createUploadRequestInit(
+            {
+              method: "PUT",
+              headers: {
+                "authorization": `Bearer ${context.accessToken}`,
+                "content-type": "application/octet-stream",
+              },
+              redirect: "manual",
+              signal,
+            },
+            source.body,
+            source.size,
+          ),
+        );
+        if (upload.status >= 300 && upload.status < 400) {
+          await upload.body?.cancel();
+          throw providerResponseError("LinkedIn image upload returned an unexpected redirect");
+        }
+        if (!upload.ok) throw createLinkedinError(upload.status, await readLinkedinResponse(upload));
+        await upload.body?.cancel();
+        return { imageUrn, uploaded: true };
       },
-      body: new Uint8Array(source.bytes),
-      redirect: "manual",
-      signal,
-    });
-    if (upload.status >= 300 && upload.status < 400) {
-      await upload.body?.cancel();
-      throw providerResponseError("LinkedIn image upload returned an unexpected redirect");
-    }
-    if (!upload.ok) throw createLinkedinError(upload.status, await readLinkedinResponse(upload));
-    await upload.body?.cancel();
-    return { imageUrn, uploaded: true };
+    );
   });
 }
 
@@ -210,7 +221,7 @@ async function createLinkedinReshare(input: Record<string, unknown>, context: OA
   return createLinkedinPost(
     {
       author: readLinkedinMemberAuthorUrn(input.authorUrn),
-      commentary: optionalString(input.commentary) ?? "",
+      commentary: escapeLinkedinCommentary(optionalString(input.commentary) ?? ""),
       visibility: optionalString(input.visibility) ?? "PUBLIC",
       distribution: buildLinkedinMainFeedDistribution(),
       lifecycleState: "PUBLISHED",
@@ -254,7 +265,7 @@ async function createLinkedinPost(
 function buildLinkedinPostBaseBody(input: Record<string, unknown>): Record<string, unknown> {
   return {
     author: readLinkedinMemberAuthorUrn(input.authorUrn),
-    commentary: requiredInputString(input.commentary, "commentary"),
+    commentary: escapeLinkedinCommentary(requiredInputString(input.commentary, "commentary")),
     visibility: optionalString(input.visibility) ?? "PUBLIC",
     distribution: buildLinkedinMainFeedDistribution(),
     lifecycleState: "PUBLISHED",

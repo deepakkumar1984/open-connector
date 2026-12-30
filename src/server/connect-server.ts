@@ -48,6 +48,7 @@ import { createConsoleOAuthRoutes } from "./api/console-oauth-routes.ts";
 import { createCustomMcpRoutes } from "./api/custom-mcp-routes.ts";
 import { createDocsRoutes, loadDocsHandler } from "./api/docs-routes.ts";
 import { createEventVerificationRoutes } from "./api/event-verification-routes.ts";
+import { createGitRoutes } from "./api/git-routes.ts";
 import { HttpRequestError, internalError, jsonError, notFound } from "./api/http-utils.ts";
 import { createMarketplaceRoutes } from "./api/marketplace-routes.ts";
 import { createMcpRoutes, loadMcpModule } from "./api/mcp-routes.ts";
@@ -82,7 +83,7 @@ export async function preloadOptionalServerModules(): Promise<void> {
 /**
  * Dependencies required to construct the local connector server.
  */
-export interface IConnectServerOptions {
+interface IConnectServerOptions {
   customMcp?: CustomMcpService;
   network?: ProviderNetworkPolicy;
   providerHttpDispatch?: ProviderHttpDispatchOptions;
@@ -273,6 +274,7 @@ export class ConnectServer {
         getPolicySnapshot: this.getPolicySnapshot,
       }),
     );
+    app.route("/v1", createGitRoutes(this.options, this.getPolicySnapshot));
     app.route("/v1", createConnectionRoutes(this.options));
 
     // Triggers and protocols
@@ -289,6 +291,7 @@ export class ConnectServer {
       "/",
       createMcpRoutes({
         catalog: this.options.catalog,
+        customMcp: this.options.customMcp,
         connections: this.options.connections,
         actions: this.options.actions,
         actionSearch: this.actionSearch,

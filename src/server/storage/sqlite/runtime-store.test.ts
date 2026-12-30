@@ -1,3 +1,4 @@
+import type { TokenPolicy } from "../../../core/action-policy.ts";
 import type { RuntimeActionHttpResult } from "../../api/runtime-api.ts";
 
 import { readFileSync } from "node:fs";
@@ -6,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CredentialResolver } from "../../../credential-resolver.ts";
 import { AesGcmSecretCodec } from "../../secrets/secret-codec.ts";
 import { connectionRequestStoreTests } from "../connection-request-store.cases.ts";
 import { connectionStoreTests } from "../connection-store.cases.ts";
@@ -28,6 +30,75 @@ afterEach(async () => {
 });
 
 describe("SqliteRuntimeDatabase", () => {
+  it("rotates a single grant across two database instances and cleans up the last member", async () => {
+    const path = await createDatabasePath();
+    const secretCodec = new AesGcmSecretCodec("old");
+    const first = new SqliteRuntimeDatabase(path, { secretCodec });
+    const second = new SqliteRuntimeDatabase(path, { secretCodec });
+    const db = new DatabaseSync(path);
+    try {
+      const store = first.connectionStore;
+      const members = await Promise.all(
+        ["gmail", "googledrive"].map(async (service) => ({
+          service,
+          name: "work",
+          generation: await store.getRetirementGeneration(service, "work"),
+          subject: "user",
+          profile: { ...githubProfile, accountId: "user", displayName: service },
+        })),
+      );
+      const token = {
+        authType: "oauth2" as const,
+        accessToken: "old-access",
+        refreshToken: "old-refresh",
+        tokenType: "Bearer",
+        expiresAt: new Date(0).toISOString(),
+        profile: members[0]!.profile,
+        metadata: { oauthClientConfig: { clientSecret: "client-secret" } },
+      };
+      await store.grants!.create(token, members);
+      const refresh = vi.fn(async () => ({
+        ...token,
+        accessToken: "new-access",
+        refreshToken: "new-refresh",
+        expiresAt: new Date(Date.now() + 3600000).toISOString(),
+      }));
+      const resolvers = [first, second].map(
+        (database) => new CredentialResolver({ store: database.connectionStore, oauthCredentials: { refresh } }),
+      );
+      const rows = await store.list();
+      expect(rows).toHaveLength(2);
+      await Promise.all(
+        Array.from({ length: 20 }, async (_, i) => {
+          const row = rows[i % 2]!;
+          if (row.source === "saas") throw new Error("Unexpected SaaS connection");
+          await expect(resolvers[i % 2]!.resolve(row)).resolves.toMatchObject({
+            accessToken: "new-access",
+            profile: { displayName: row.service },
+          });
+        }),
+      );
+      expect(refresh).toHaveBeenCalledTimes(1);
+      const next = new AesGcmSecretCodec("new");
+      await first.rotateSecretCodec(next);
+      for (const row of db.prepare("select value from connections").all()) {
+        const decoded = await next.decode(String(row.value));
+        expect(decoded).not.toMatch(/accessToken|refreshToken|client-secret/);
+      }
+      const grants = db.prepare("select value from provider_oauth_grants");
+      expect(grants.all()).toHaveLength(1);
+      expect(JSON.parse(await next.decode(String(grants.get()!.value)))).toMatchObject({ refreshToken: "new-refresh" });
+      await store.delete("gmail", "work");
+      expect(grants.all()).toHaveLength(1);
+      await store.delete("googledrive", "work");
+      expect(grants.all()).toHaveLength(0);
+    } finally {
+      db.close();
+      first.close();
+      second.close();
+    }
+  });
+
   it("decodes only the connection selected by ID", async () => {
     const codec = new AesGcmSecretCodec("lookup-test");
     const database = new SqliteRuntimeDatabase(":memory:", { secretCodec: codec });
@@ -94,6 +165,10 @@ describe("SqliteRuntimeDatabase", () => {
       "0022_custom_mcp.sql",
       "0023_scope.sql",
       "0024_tenant_connect.sql",
+      "0025_custom_mcp_protocol_version.sql",
+      "0026_provider_oauth_grants.sql",
+      "0027_provider_oauth_clients.sql",
+      "0028_git_policy.sql",
     ];
     expect(entries.filter((entry) => entry.message === "sqlite migration started")).toEqual(
       migrations.map((migration) => ({ fields: { migration }, message: "sqlite migration started" })),
@@ -925,14 +1000,15 @@ describe("SqliteRuntimeDatabase", () => {
 
       const second = new SqliteRuntimeDatabase(databasePath);
       try {
-        const policy = {
+        const policy: TokenPolicy = {
+          allowedGit: [{ connectionId: "example:work", repository: "acme/demo", access: "write" }],
           allowedActions: ["github.*"],
           blockedActions: ["github.delete_repository"],
           allowedProxies: ["github"],
           allowedConnections: ["example:work"],
         };
         await second.runtimeTokenStore.updatePolicy(tokenId, policy);
-        await expect(tokens.resolveToken(token)).resolves.toEqual({ tokenId, ...policy, allowedTriggers: [] });
+        await expect(tokens.resolveToken(token)).resolves.toMatchObject(policy);
       } finally {
         second.close();
       }

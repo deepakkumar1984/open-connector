@@ -46,7 +46,7 @@ interface GitHubTextTailRequest {
   signal?: AbortSignal;
 }
 
-export interface GitHubTextTail {
+interface GitHubTextTail {
   text: string;
   sizeBytes: number;
   returnedBytes: number;
@@ -330,9 +330,13 @@ export function buildIssueAndPullRequestSearchQuery(input: Record<string, unknow
   if (state && state !== "all") {
     qualifiers.push(`state:${state}`);
   }
+  // GitHub search rejects a query without is:issue or is:pr; these filters only match pull requests.
+  const pullRequestOnly =
+    typeof input.isMerged === "boolean" ||
+    Boolean(optionalString(input.baseBranch) || optionalString(input.headBranch));
   if (input.type === "issue") {
     qualifiers.push("is:issue");
-  } else if (input.type === "pr") {
+  } else if (input.type === "pr" || pullRequestOnly) {
     qualifiers.push("is:pr");
   }
 

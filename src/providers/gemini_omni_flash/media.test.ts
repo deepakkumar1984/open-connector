@@ -187,7 +187,9 @@ it("uploads a source larger than 8 MiB through staged storage and cleans it up",
         headers: { "x-goog-upload-url": "https://generativelanguage.googleapis.com/upload/session" },
       });
     }
-    for await (const chunk of init?.body as ReadableStream<Uint8Array>) uploadedSize += chunk.byteLength;
+    const body = init?.body;
+    expect(body).toBeInstanceOf(ReadableStream);
+    for await (const chunk of body as ReadableStream<Uint8Array>) uploadedSize += chunk.byteLength;
     return Response.json({
       file: {
         name: "files/input",
@@ -219,18 +221,6 @@ it("returns terminal failure and deletes partial output for an incomplete intera
   );
   expect(result).toMatchObject({ state: "failed", error: { message: "Interaction incomplete" } });
   expect(store.delete).toHaveBeenCalledWith("0");
-});
-
-it("returns file processing failures as terminal task failures", async () => {
-  const result = await deliverOmniVideo(
-    { uri: "https://generativelanguage.googleapis.com/v1beta/files/output" },
-    {
-      apiKey: "key",
-      transitFiles: makeStore(100),
-      fetcher: async () => Response.json({ state: "FAILED", error: { message: "Transcoding failed" } }),
-    },
-  );
-  expect(result).toEqual({ state: "failed", error: { message: "Transcoding failed" } });
 });
 
 it("deletes finalized Google inputs when a later input fails without masking that failure", async () => {

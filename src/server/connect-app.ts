@@ -41,7 +41,7 @@ import { resolveOAuthServerConfig } from "./oauth/config.ts";
 import { resolveOAuthAccessToken } from "./oauth/token-endpoint.ts";
 import { RuntimeTokenService } from "./storage/runtime-token-service.ts";
 
-export interface ConnectAppOptions {
+interface ConnectAppOptions {
   network?: ProviderNetworkPolicy;
   catalog: CatalogStore;
   /** Services registered through `customProviders`; a stored custom MCP provider must not reuse one. */
@@ -158,6 +158,7 @@ export async function createConnectApp(options: ConnectAppOptions): Promise<Conn
     catalog,
     origin: options.publicOrigin,
     store: options.runtimeDatabase.oauthClientConfigStore,
+    clients: options.runtimeDatabase.providerClients,
     isCustomClientConfigAvailable: (service) => options.secretCodec.encrypted && isCustomClientConfigAllowed(service),
     environmentClients: readOAuthClientEnvironment(options.oauthClientEnvironment ?? {}, options.catalog.providers),
   });

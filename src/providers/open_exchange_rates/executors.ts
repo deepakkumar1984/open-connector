@@ -4,7 +4,7 @@ import type { ProviderActionHandlers, ApiKeyProviderContext } from "../provider-
 import { compactObject, optionalBoolean, optionalNumber, optionalRecord, optionalString } from "../../core/cast.ts";
 import { defineApiKeyProviderExecutors } from "../provider-executors.ts";
 import { defineProviderProxy } from "../provider-proxy.ts";
-import { ProviderRequestError, providerUserAgent, setSearchParams } from "../provider-runtime.ts";
+import { isAbortLikeError, ProviderRequestError, providerUserAgent, setSearchParams } from "../provider-runtime.ts";
 
 const service = "open_exchange_rates";
 const openExchangeRatesApiBaseUrl = "https://openexchangerates.org/api";
@@ -15,10 +15,7 @@ type OpenExchangeRatesActionHandler = (
   context: ApiKeyProviderContext,
 ) => Promise<unknown>;
 
-export const openExchangeRatesActionHandlers: ProviderActionHandlers<
-  "open_exchange_rates",
-  OpenExchangeRatesActionHandler
-> = {
+const openExchangeRatesActionHandlers: ProviderActionHandlers<"open_exchange_rates", OpenExchangeRatesActionHandler> = {
   get_currencies(_input, context) {
     return openExchangeRatesRequest({
       path: "/currencies.json",
@@ -134,7 +131,7 @@ async function openExchangeRatesRequest(input: {
     );
   } catch (error) {
     throw new ProviderRequestError(
-      isAbortError(error) ? 504 : 502,
+      isAbortLikeError(error) ? 504 : 502,
       error instanceof Error
         ? `Open Exchange Rates request failed: ${error.message}`
         : "Open Exchange Rates request failed",
@@ -266,8 +263,4 @@ function stringifyQuery(input: Record<string, OpenExchangeRatesQueryValue>): Rec
     output[key] = value === undefined ? undefined : String(value);
   }
   return output;
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
 }

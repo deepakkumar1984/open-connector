@@ -11,13 +11,14 @@ import { optionalRecord, optionalString } from "../../core/cast.ts";
 import { assertPublicHttpUrl, isPrivateNetworkAccessAllowed } from "../../core/request.ts";
 import { withMcpClient } from "../mcp-client.ts";
 import {
+  defaultProviderRequestTimeoutMs,
+  isAbortLikeError,
   ProviderRequestError,
   providerUserAgent,
   requiredInputString,
-  defaultProviderRequestTimeoutMs,
 } from "../provider-runtime.ts";
 
-export interface ExcalidrawMcpContext {
+interface ExcalidrawMcpContext {
   endpoint: URL;
   fetcher: ProviderFetch;
   signal?: AbortSignal;
@@ -111,7 +112,7 @@ export function normalizeExcalidrawMcpEndpoint(
   return url;
 }
 
-export async function callExcalidrawMcpTool(
+async function callExcalidrawMcpTool(
   context: ExcalidrawMcpContext,
   toolName: "read_me" | "create_view",
   args: Record<string, unknown>,
@@ -241,7 +242,7 @@ function mapExcalidrawMcpError(error: unknown): ProviderRequestError {
   if (error instanceof ProtocolError) {
     return new ProviderRequestError(502, `Excalidraw MCP request failed: ${error.message}`, error);
   }
-  if (isAbortError(error)) {
+  if (isAbortLikeError(error)) {
     return new ProviderRequestError(504, "Excalidraw MCP request timed out", error);
   }
   return new ProviderRequestError(
@@ -249,8 +250,4 @@ function mapExcalidrawMcpError(error: unknown): ProviderRequestError {
     error instanceof Error ? `Excalidraw MCP request failed: ${error.message}` : "Excalidraw MCP request failed",
     error,
   );
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 }

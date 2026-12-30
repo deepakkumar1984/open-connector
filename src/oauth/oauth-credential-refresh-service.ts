@@ -19,7 +19,7 @@ type OAuthCredential = Extract<ResolvedCredential, { authType: "oauth2" }>;
  * (or could not be reached) — the credential is deleted locally either way —
  * `unsupported` when the provider declares no revocation endpoint or the
  * connection held no OAuth token to revoke, and `skipped` when the caller
- * asked to keep the grant (`revoke: false`).
+ * asked to keep the grant (`revoke: false`) or revocation might affect another connection.
  */
 export type OAuthRevocationOutcome = "done" | "failed" | "unsupported" | "skipped";
 
@@ -110,6 +110,7 @@ export class OAuthCredentialRefreshService implements IOAuthCredentialRefresher 
     return {
       ...refreshed,
       authType: "oauth2",
+      // Providers only return the token they received. Keep the previous one here when a refresh omits it.
       refreshToken: refreshed.refreshToken ?? credential.refreshToken,
       // `expires_in` is optional on a refresh response, and a credential without an
       // expiry is never treated as expired again, so the token silently stops being

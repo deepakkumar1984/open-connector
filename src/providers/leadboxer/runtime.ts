@@ -6,13 +6,14 @@ import { optionalRecord, requiredString } from "../../core/cast.ts";
 import { getProviderActionHandler } from "../provider-executors.ts";
 import {
   createProviderTimeout,
+  isAbortLikeError,
+  providerInputError,
   ProviderRequestError,
   providerUserAgent,
   requiredResponseRecord,
-  providerInputError,
 } from "../provider-runtime.ts";
 
-export interface LeadboxerCredentialCheck {
+interface LeadboxerCredentialCheck {
   providerAccountId?: string;
   accountLabel: string;
   providerScopes: string[];
@@ -69,7 +70,7 @@ export async function executeLeadboxerAction(input: ApiKeyActionRequest, fetcher
   return handler(input, fetcher);
 }
 
-export function buildLeadboxerUrl(path: string, query: Record<string, string | undefined> = {}): URL {
+function buildLeadboxerUrl(path: string, query: Record<string, string | undefined> = {}): URL {
   const url = new URL(path, leadboxerApiBaseUrl);
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined) {
@@ -79,7 +80,7 @@ export function buildLeadboxerUrl(path: string, query: Record<string, string | u
   return url;
 }
 
-export async function requestLeadboxerJson(input: {
+async function requestLeadboxerJson(input: {
   apiKey: string;
   path: string;
   query?: Record<string, string | undefined>;
@@ -110,7 +111,7 @@ export async function requestLeadboxerJson(input: {
       throw error;
     }
 
-    if (timeoutHandle.didTimeout() || isAbortError(error)) {
+    if (timeoutHandle.didTimeout() || isAbortLikeError(error)) {
       throw new ProviderRequestError(504, "LeadBoxer request timed out");
     }
 
@@ -271,8 +272,4 @@ function requireString(value: unknown, fieldName: string) {
 
 function optionalString(value: unknown) {
   return typeof value === "string" && value !== "" ? value : undefined;
-}
-
-function isAbortError(error: unknown) {
-  return error instanceof DOMException && error.name === "AbortError";
 }

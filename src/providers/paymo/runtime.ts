@@ -13,6 +13,7 @@ import {
 } from "../../core/cast.ts";
 import { defineApiKeyProviderExecutors } from "../provider-executors.ts";
 import {
+  isAbortLikeError,
   providerInputError,
   ProviderRequestError,
   providerResponseError,
@@ -35,7 +36,7 @@ interface PaymoRequestInput {
 type PaymoActionContext = ApiKeyProviderContext;
 type PaymoActionHandler = (input: Record<string, unknown>, context: PaymoActionContext) => Promise<unknown>;
 
-export const paymoActionHandlers: ProviderActionHandlers<"paymo", PaymoActionHandler> = {
+const paymoActionHandlers: ProviderActionHandlers<"paymo", PaymoActionHandler> = {
   get_current_user(_input, context) {
     return requestSinglePaymoResource({
       apiKey: context.apiKey,
@@ -267,7 +268,7 @@ async function requestPaymoJson(input: PaymoRequestInput) {
     });
   } catch (error) {
     throw new ProviderRequestError(
-      error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError") ? 504 : 502,
+      isAbortLikeError(error) ? 504 : 502,
       error instanceof Error ? `Paymo API request failed: ${error.message}` : "Paymo API request failed",
     );
   }

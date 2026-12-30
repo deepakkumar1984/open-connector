@@ -6,15 +6,15 @@ import {
   optionalRecord as asOptionalObject,
   optionalString as asOptionalString,
 } from "../../core/cast.ts";
-import { ProviderRequestError, providerUserAgent, providerInputError } from "../provider-runtime.ts";
+import { isAbortLikeError, providerInputError, ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
 
 function requiredApiKey(input: { apiKey?: string }): string {
   if (input.apiKey?.trim()) return input.apiKey.trim();
   throw new ProviderRequestError(400, "apiKey is required");
 }
 
-export const chengxinApiBaseUrl = "https://wx.17u.cn/skills/gateway/api/v1/gateway";
-export const chengxinApiVersion = "0.9.0";
+const chengxinApiBaseUrl = "https://wx.17u.cn/skills/gateway/api/v1/gateway";
+const chengxinApiVersion = "0.9.0";
 
 const chengxinRequestTimeoutMs = 20_000;
 const chengxinMaxResponseBytes = 10 * 1024 * 1024;
@@ -64,7 +64,7 @@ export async function validateChengxinCredential(
   };
 }
 
-export function requireChengxinApiKey(input: { apiKey?: string }): string {
+function requireChengxinApiKey(input: { apiKey?: string }): string {
   const apiKey = requiredApiKey(input);
   if (apiKey.length > 4096 || hasControlCharacters(apiKey)) {
     throw new ProviderRequestError(400, "Chengxin API key has an invalid format");
@@ -182,7 +182,7 @@ async function requestChengxin(
       throw error;
     }
 
-    if (timeoutSignal.aborted || isAbortError(error)) {
+    if (timeoutSignal.aborted || isAbortLikeError(error)) {
       throw new ProviderRequestError(504, "Tongcheng Chengxin request timed out");
     }
 
@@ -830,10 +830,6 @@ function readMessage(value: unknown) {
 function numericStatus(code: string) {
   const status = Number(code);
   return Number.isInteger(status) && status >= 100 && status <= 599 ? status : 502;
-}
-
-function isAbortError(error: unknown) {
-  return error instanceof Error && error.name === "AbortError";
 }
 
 function hasControlCharacters(value: string) {

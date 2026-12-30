@@ -1,3 +1,6 @@
+import type { TokenPolicy, RuntimePolicyState } from "../../src/core/action-policy";
+
+import { emptyPolicyRules } from "../../src/core/action-policy";
 import { buildCliActionExample, buildSdkActionExample, shellSingleQuote } from "./client-onboarding";
 
 /** The setup projection supplied by Open Connector, without OAuth protocol configuration. */
@@ -106,6 +109,10 @@ export interface ConnectionRecord {
   configured?: boolean;
   virtual?: boolean;
   default?: boolean;
+  status?: "active" | "reauth_required";
+  sharedWith?: string[];
+  /** Sign-in that issued the credential. Connections of one sign-in have the same value. */
+  oauthAuthorizationId?: string;
   profile?: Record<string, unknown> | null;
   metadata: Record<string, unknown>;
 }
@@ -156,6 +163,8 @@ export interface SaasProviderConfig {
 }
 
 export interface OAuthConfig {
+  clientRef?: string;
+  clientOptions?: { id: string; name: string; clientId: string; services: string[]; expectedRedirectUri: string }[];
   configSource?: "environment" | "stored" | null;
   missingFields?: string[];
   oauthSource?: OAuthSource;
@@ -167,33 +176,16 @@ export interface OAuthConfig {
   requestedScopes?: string[] | null;
   effectiveScopes?: string[];
   extra?: Record<string, string>;
+  /** Authorization server of the provider, which decides what can share a sign-in. */
+  auth?: { sharedAuthorization?: string };
 }
 
-export interface RuntimeTokenSummary {
+export interface RuntimeTokenSummary extends TokenPolicy {
   id: string;
   name: string;
-  allowedActions: string[];
-  blockedActions: string[];
-  allowedProxies: string[];
-  allowedTriggers?: string[];
   allowedConnections: string[];
   createdAt: string;
   lastUsedAt?: string;
-}
-
-export interface PolicyRules {
-  allowedActions: string[];
-  blockedActions: string[];
-  allowedProxies: string[];
-  allowedTriggers?: string[];
-  blockedProxies: string[];
-  blockedTriggers?: string[];
-}
-
-export interface RuntimePolicyState {
-  deployment: PolicyRules;
-  runtime: PolicyRules;
-  updatedAt?: string;
 }
 
 export interface PolicyCheck {
@@ -354,15 +346,6 @@ export const emptyData: AppData = {
   runs: [],
   providerPreferences: [],
 };
-
-function emptyPolicyRules(): PolicyRules {
-  return {
-    allowedActions: [],
-    blockedActions: [],
-    allowedProxies: [],
-    blockedProxies: [],
-  };
-}
 
 export function createOverviewSummary(data: AppData): OverviewSummary {
   const actions = data.providers.flatMap((provider) => provider.actions);

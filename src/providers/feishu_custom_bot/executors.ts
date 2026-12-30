@@ -20,10 +20,11 @@ import {
 } from "../provider-proxy.ts";
 import {
   createProviderFetch,
+  defaultProviderRequestTimeoutMs,
+  isAbortLikeError,
   ProviderRequestError,
   providerUserAgent,
   requiredInputString,
-  defaultProviderRequestTimeoutMs,
 } from "../provider-runtime.ts";
 
 const service = "feishu_custom_bot";
@@ -82,62 +83,61 @@ type FeishuCustomBotActionHandler = (
   context: FeishuCustomBotActionContext,
 ) => Promise<unknown>;
 
-export const feishuCustomBotActionHandlers: ProviderActionHandlers<"feishu_custom_bot", FeishuCustomBotActionHandler> =
-  {
-    send_text_message(input, context) {
-      return sendFeishuCustomBotMessage(
-        {
-          msg_type: "text",
-          content: {
-            text: requiredInputString(input.text, "text"),
-          },
+const feishuCustomBotActionHandlers: ProviderActionHandlers<"feishu_custom_bot", FeishuCustomBotActionHandler> = {
+  send_text_message(input, context) {
+    return sendFeishuCustomBotMessage(
+      {
+        msg_type: "text",
+        content: {
+          text: requiredInputString(input.text, "text"),
         },
-        context,
-      );
-    },
-    send_post_message(input, context) {
-      return sendFeishuCustomBotMessage(
-        {
-          msg_type: "post",
-          content: {
-            post: requiredFeishuCustomBotObject(input.post, "post"),
-          },
+      },
+      context,
+    );
+  },
+  send_post_message(input, context) {
+    return sendFeishuCustomBotMessage(
+      {
+        msg_type: "post",
+        content: {
+          post: requiredFeishuCustomBotObject(input.post, "post"),
         },
-        context,
-      );
-    },
-    send_image_message(input, context) {
-      return sendFeishuCustomBotMessage(
-        {
-          msg_type: "image",
-          content: {
-            image_key: requiredInputString(input.imageKey, "imageKey"),
-          },
+      },
+      context,
+    );
+  },
+  send_image_message(input, context) {
+    return sendFeishuCustomBotMessage(
+      {
+        msg_type: "image",
+        content: {
+          image_key: requiredInputString(input.imageKey, "imageKey"),
         },
-        context,
-      );
-    },
-    send_share_chat_message(input, context) {
-      return sendFeishuCustomBotMessage(
-        {
-          msg_type: "share_chat",
-          content: {
-            share_chat_id: requiredInputString(input.shareChatId, "shareChatId"),
-          },
+      },
+      context,
+    );
+  },
+  send_share_chat_message(input, context) {
+    return sendFeishuCustomBotMessage(
+      {
+        msg_type: "share_chat",
+        content: {
+          share_chat_id: requiredInputString(input.shareChatId, "shareChatId"),
         },
-        context,
-      );
-    },
-    send_interactive_message(input, context) {
-      return sendFeishuCustomBotMessage(
-        {
-          msg_type: "interactive",
-          card: requiredFeishuCustomBotObject(input.card, "card"),
-        },
-        context,
-      );
-    },
-  };
+      },
+      context,
+    );
+  },
+  send_interactive_message(input, context) {
+    return sendFeishuCustomBotMessage(
+      {
+        msg_type: "interactive",
+        card: requiredFeishuCustomBotObject(input.card, "card"),
+      },
+      context,
+    );
+  },
+};
 
 export const executors: ProviderExecutors = defineProviderExecutors<FeishuCustomBotActionContext>({
   service,
@@ -212,7 +212,7 @@ export const proxy: ProviderProxyExecutor = async (input, context) => {
       requestSignal.cleanup();
     }
   } catch (error) {
-    if (isAbortError(error)) {
+    if (isAbortLikeError(error)) {
       return toProviderProxyError(
         new ProviderRequestError(504, "Feishu custom bot request timed out"),
         "provider request failed",
@@ -337,7 +337,7 @@ async function requestFeishuCustomBot(input: {
     if (error instanceof ProviderRequestError) {
       throw error;
     }
-    if (isAbortError(error)) {
+    if (isAbortLikeError(error)) {
       throw new ProviderRequestError(504, "Feishu custom bot request timed out");
     }
     const message = error instanceof Error && error.message ? error.message : "unknown error";
@@ -539,8 +539,4 @@ function createFeishuCustomBotRequestSignal(parent?: AbortSignal): FeishuCustomB
       parent?.removeEventListener("abort", abortFromParent);
     },
   };
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 }

@@ -301,7 +301,7 @@ interface LinearConnection<T> {
 
 type LinearActionHandler = (input: Record<string, unknown>, context: LinearActionContext) => Promise<unknown>;
 
-export const linearActionHandlers: ProviderActionHandlers<"linear", LinearActionHandler> = {
+const linearActionHandlers: ProviderActionHandlers<"linear", LinearActionHandler> = {
   async create_attachment(input, context) {
     const payload = await linearGraphqlOperation<{
       attachmentCreate?: { success?: boolean; attachment?: { id?: string } };
@@ -1413,10 +1413,7 @@ export const credentialValidators: CredentialValidators = {
   },
 };
 
-export async function fetchLinearViewer(
-  authorization: string,
-  fetcher: typeof fetch,
-): Promise<Record<string, unknown>> {
+async function fetchLinearViewer(authorization: string, fetcher: typeof fetch): Promise<Record<string, unknown>> {
   const response = await linearGraphqlOperation<{ viewer?: any }>(
     { authorization, fetcher },
     `
@@ -1818,88 +1815,89 @@ async function fetchIssueAttachments(context: LinearActionContext, issueId: stri
   return payload.issue.attachments?.nodes ?? [];
 }
 
+/** Read every page of a connection that belongs to one team. */
+async function fetchAllTeamConnectionNodes(
+  context: LinearActionContext,
+  teamId: string,
+  field: "cycles" | "labels" | "states",
+  query: string,
+) {
+  return fetchAllConnectionNodes<{ team?: Record<string, LinearConnection<any> | undefined> | null }, any>(context, {
+    query,
+    baseVariables: { id: teamId },
+    extract(data) {
+      if (!data.team) {
+        throw new ProviderRequestError(400, "linear team not found");
+      }
+      return data.team[field];
+    },
+  });
+}
+
 async function fetchTeamCycles(context: LinearActionContext, teamId: string) {
-  const payload = await linearGraphqlOperation<{
-    team?: { cycles?: LinearConnection<any> };
-  }>(
+  return fetchAllTeamConnectionNodes(
     context,
+    teamId,
+    "cycles",
     `
-      query GetTeamCycles($id: String!) {
+      query GetTeamCycles($id: String!, $after: String) {
         team(id: $id) {
-          cycles(first: 100, includeArchived: false) {
+          cycles(after: $after, first: 100, includeArchived: false) {
             nodes {
               ${cycleFields}
             }
+            pageInfo {
+              ${pageInfoFields}
+            }
           }
         }
       }
     `,
-    {
-      id: teamId,
-    },
   );
-
-  if (!payload.team) {
-    throw new ProviderRequestError(400, "linear team not found");
-  }
-
-  return payload.team.cycles?.nodes ?? [];
 }
 
 async function fetchTeamLabels(context: LinearActionContext, teamId: string) {
-  const payload = await linearGraphqlOperation<{
-    team?: { labels?: LinearConnection<any> };
-  }>(
+  return fetchAllTeamConnectionNodes(
     context,
+    teamId,
+    "labels",
     `
-      query GetTeamLabels($id: String!) {
+      query GetTeamLabels($id: String!, $after: String) {
         team(id: $id) {
-          labels(first: 100, includeArchived: false) {
+          labels(after: $after, first: 100, includeArchived: false) {
             nodes {
               ${labelFields}
             }
-          }
-        }
-      }
-    `,
-    {
-      id: teamId,
-    },
-  );
-
-  if (!payload.team) {
-    throw new ProviderRequestError(400, "linear team not found");
-  }
-
-  return payload.team.labels?.nodes ?? [];
-}
-
-async function fetchTeamStates(context: LinearActionContext, teamId: string) {
-  const payload = await linearGraphqlOperation<{
-    team?: { states?: LinearConnection<any> };
-  }>(
-    context,
-    `
-      query GetTeamStates($id: String!) {
-        team(id: $id) {
-          states(first: 100, includeArchived: false) {
-            nodes {
-              ${workflowStateFields}
+            pageInfo {
+              ${pageInfoFields}
             }
           }
         }
       }
     `,
-    {
-      id: teamId,
-    },
   );
+}
 
-  if (!payload.team) {
-    throw new ProviderRequestError(400, "linear team not found");
-  }
-
-  return payload.team.states?.nodes ?? [];
+async function fetchTeamStates(context: LinearActionContext, teamId: string) {
+  return fetchAllTeamConnectionNodes(
+    context,
+    teamId,
+    "states",
+    `
+      query GetTeamStates($id: String!, $after: String) {
+        team(id: $id) {
+          states(after: $after, first: 100, includeArchived: false) {
+            nodes {
+              ${workflowStateFields}
+            }
+            pageInfo {
+              ${pageInfoFields}
+            }
+          }
+        }
+      }
+    `,
+  );
 }
 
 async function fetchTeamDetails(context: LinearActionContext, teamId: string) {

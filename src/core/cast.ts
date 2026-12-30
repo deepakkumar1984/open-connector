@@ -255,6 +255,38 @@ export function optionalInteger(value: unknown): number | undefined {
 }
 
 /**
+ * Return a non-negative safe integer or throw a caller-provided error. Examples:
+ * `requiredNonNegativeInteger(0, "count") => 0`, `requiredNonNegativeInteger(-1, "count")` throws.
+ */
+export function requiredNonNegativeInteger(
+  value: unknown,
+  fieldName: string,
+  createError: CastErrorFactory = (message) => new CastError(message),
+): number {
+  const parsed = optionalInteger(value);
+  if (parsed === undefined || !Number.isSafeInteger(parsed) || parsed < 0) {
+    throw createError(`${fieldName} must be a non-negative safe integer`);
+  }
+  return parsed;
+}
+
+/**
+ * Return a non-negative safe integer when present, or throw a caller-provided error.
+ * Examples: `optionalNonNegativeInteger(undefined, "count") => undefined`,
+ * `optionalNonNegativeInteger(1.5, "count")` throws.
+ */
+export function optionalNonNegativeInteger(
+  value: unknown,
+  fieldName: string,
+  createError: CastErrorFactory = (message) => new CastError(message),
+): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  return requiredNonNegativeInteger(value, fieldName, createError);
+}
+
+/**
  * Return a finite number if the value is already a number. Examples:
  * `optionalNumber(1.2) => 1.2`, `optionalNumber("1") => undefined`.
  */
@@ -480,6 +512,60 @@ export function positiveInteger(
   }
 
   throw createError(`${fieldName} must be a positive integer`);
+}
+
+/**
+ * Return a safe integer or throw a caller-provided error. Examples:
+ * `requiredSafeInteger(2, "score") => 2`; `requiredSafeInteger(2.5, "score")` throws.
+ * Unlike `integer`, numeric strings are not accepted.
+ */
+export function requiredSafeInteger(
+  value: unknown,
+  fieldName: string,
+  createError: CastErrorFactory = (message) => new CastError(message),
+): number {
+  if (typeof value === "number" && Number.isSafeInteger(value)) {
+    return value;
+  }
+
+  throw createError(`${fieldName} must be an integer`);
+}
+
+/**
+ * Return a safe integer within inclusive bounds or throw a caller-provided error. Examples:
+ * `requiredBoundedInteger(7, "days", 0, 30) => 7`; `requiredBoundedInteger(31, "days", 0, 30)` throws.
+ */
+export function requiredBoundedInteger(
+  value: unknown,
+  fieldName: string,
+  minimum: number,
+  maximum: number,
+  createError: CastErrorFactory = (message) => new CastError(message),
+): number {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= minimum && value <= maximum) {
+    return value;
+  }
+
+  throw createError(`${fieldName} must be an integer between ${minimum} and ${maximum}`);
+}
+
+/**
+ * Return a bounded safe integer when present, or undefined when absent. Examples:
+ * `optionalBoundedInteger(undefined, "days", 0, 30) => undefined`;
+ * `optionalBoundedInteger(31, "days", 0, 30)` throws.
+ */
+export function optionalBoundedInteger(
+  value: unknown,
+  fieldName: string,
+  minimum: number,
+  maximum: number,
+  createError: CastErrorFactory = (message) => new CastError(message),
+): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  return requiredBoundedInteger(value, fieldName, minimum, maximum, createError);
 }
 
 /**

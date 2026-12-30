@@ -12,10 +12,11 @@ import { optionalNumber, optionalRecord, optionalString, requiredString } from "
 import { assertPublicHttpUrl } from "../../core/request.ts";
 import { withMcpClient } from "../mcp-client.ts";
 import {
-  providerUserAgent,
-  ProviderRequestError,
-  toProviderExecutionError,
   defaultProviderRequestTimeoutMs,
+  isAbortLikeError,
+  ProviderRequestError,
+  providerUserAgent,
+  toProviderExecutionError,
 } from "../provider-runtime.ts";
 
 const lingxingMcpHost = "openmcp.lingxing.com";
@@ -27,7 +28,7 @@ interface LingxingCredential {
   mcpKey: string;
 }
 
-export interface LingxingContext extends LingxingCredential {
+interface LingxingContext extends LingxingCredential {
   fetcher: ProviderFetch;
   signal?: AbortSignal;
 }
@@ -37,7 +38,7 @@ interface LingxingMcpRateLimiterOptions {
   sleep?: (milliseconds: number) => Promise<void>;
 }
 
-export interface LingxingMcpRateLimiter {
+interface LingxingMcpRateLimiter {
   run<T>(key: string, task: () => Promise<T>): Promise<T>;
 }
 
@@ -107,11 +108,11 @@ export const lingxingMcpActionHandlers: ProviderActionHandlers<
   },
 };
 
-export function createLingxingMcpRateLimiter(options: LingxingMcpRateLimiterOptions = {}): LingxingMcpRateLimiter {
+function createLingxingMcpRateLimiter(options: LingxingMcpRateLimiterOptions = {}): LingxingMcpRateLimiter {
   return new InMemoryLingxingMcpRateLimiter(options);
 }
 
-export function createLingxingRateLimitedFetch(
+function createLingxingRateLimitedFetch(
   fetcher: ProviderFetch,
   rateLimitKey: string,
   rateLimiter: LingxingMcpRateLimiter = lingxingMcpRateLimiter,
@@ -188,7 +189,7 @@ export async function validateLingxingCredential(
   };
 }
 
-export async function listLingxingTools(context: LingxingContext): Promise<{
+async function listLingxingTools(context: LingxingContext): Promise<{
   tools: Array<{
     name: string;
     description?: string;
@@ -201,7 +202,7 @@ export async function listLingxingTools(context: LingxingContext): Promise<{
   };
 }
 
-export async function callLingxingTool(
+async function callLingxingTool(
   context: LingxingContext,
   input: Record<string, unknown>,
 ): Promise<{ result: unknown }> {
@@ -385,7 +386,7 @@ function mapLingxingMcpError(error: unknown): ProviderRequestError {
   if (error instanceof ProtocolError) {
     return new ProviderRequestError(502, `Lingxing MCP request failed: ${error.message}`, error);
   }
-  if (isAbortError(error)) {
+  if (isAbortLikeError(error)) {
     return new ProviderRequestError(504, "Lingxing MCP request timed out", error);
   }
   return new ProviderRequestError(
@@ -409,8 +410,4 @@ function hashLingxingRateLimitKey(credential: LingxingCredential): string {
 
 export function toLingxingExecutionError(error: unknown): ExecutionResult {
   return toProviderExecutionError(error, "Lingxing MCP request failed");
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 }

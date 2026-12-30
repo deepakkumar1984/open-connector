@@ -14,6 +14,7 @@ import {
 import { requireApiKeyCredential } from "../provider-credentials.ts";
 import { defineProviderExecutors } from "../provider-executors.ts";
 import {
+  isAbortLikeError,
   providerInputError,
   ProviderRequestError,
   providerResponseError,
@@ -42,7 +43,7 @@ interface PartnerstackListPayload {
 
 type PartnerstackActionHandler = (input: Record<string, unknown>, context: PartnerstackContext) => Promise<unknown>;
 
-export const partnerstackActionHandlers: ProviderActionHandlers<"partnerstack", PartnerstackActionHandler> = {
+const partnerstackActionHandlers: ProviderActionHandlers<"partnerstack", PartnerstackActionHandler> = {
   list_customers(input, context) {
     return listCustomers(input, context);
   },
@@ -384,7 +385,7 @@ function extractPartnerstackErrorMessage(payload: unknown): string | undefined {
 }
 
 function createPartnerstackTransportError(error: unknown) {
-  if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
+  if (isAbortLikeError(error)) {
     return new ProviderRequestError(504, "PartnerStack request timed out");
   }
   return new ProviderRequestError(

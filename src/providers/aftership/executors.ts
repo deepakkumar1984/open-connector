@@ -14,10 +14,11 @@ import { requireApiKeyCredential } from "../provider-credentials.ts";
 import { defineProviderProxy } from "../provider-proxy.ts";
 import {
   createProviderFetch,
+  isAbortLikeError,
+  providerInputError,
   ProviderRequestError,
   providerUserAgent,
   toProviderExecutionError,
-  providerInputError,
 } from "../provider-runtime.ts";
 
 const service = "aftership";
@@ -34,7 +35,7 @@ interface AftershipRequest {
   body?: Record<string, unknown>;
 }
 
-export const aftershipActionHandlers: ProviderActionHandlers<"aftership", AftershipActionHandler> = {
+const aftershipActionHandlers: ProviderActionHandlers<"aftership", AftershipActionHandler> = {
   async create_tracking(input, context) {
     const payload = await requestAftership(
       { method: "POST", path: "/trackings", body: compactObject(input) },
@@ -204,7 +205,7 @@ async function requestAftership(
     });
   } catch (error) {
     throw new ProviderRequestError(
-      isAbortError(error) ? 504 : 502,
+      isAbortLikeError(error) ? 504 : 502,
       error instanceof Error ? error.message : "aftership request failed",
     );
   }
@@ -409,8 +410,4 @@ function readObject(value: unknown, fieldName: string): Record<string, unknown> 
   }
 
   return object;
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
 }

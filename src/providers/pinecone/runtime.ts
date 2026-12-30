@@ -13,7 +13,7 @@ export const pineconeApiVersion = "2026-04";
 type PineconeActionHandler = (input: Record<string, unknown>, context: ApiKeyProviderContext) => Promise<unknown>;
 type PineconeHttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
 
-export const pineconeActionHandlers: ProviderActionHandlers<"pinecone", PineconeActionHandler> = {
+const pineconeActionHandlers: ProviderActionHandlers<"pinecone", PineconeActionHandler> = {
   async list_indexes(_input, context) {
     const payload = await requestControlJson(context, "/indexes", "GET");
     const record = requireObjectPayload(payload, "Pinecone indexes response");
@@ -391,8 +391,11 @@ function requireIndexHost(value: unknown) {
   if (parsed.username || parsed.password) {
     throw new ProviderRequestError(400, "indexHost must not include credentials");
   }
-  parsed.pathname = parsed.pathname.replace(/\/+$/, "");
-  parsed.search = "";
-  parsed.hash = "";
-  return parsed.toString().replace(/\/+$/, "");
+  const hostname = parsed.hostname.toLowerCase();
+  if (!hostname.endsWith(".pinecone.io") || parsed.port) {
+    throw providerInputError(
+      "indexHost must be a Pinecone index host on port 443, such as https://example.svc.us-east-1-aws.pinecone.io",
+    );
+  }
+  return parsed.origin;
 }

@@ -1,6 +1,11 @@
 import { optionalRecord, optionalString } from "../../core/cast.ts";
 import { jsonObject } from "../../core/request.ts";
-import { createProviderTimeout, ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
+import {
+  createProviderTimeout,
+  isAbortLikeError,
+  ProviderRequestError,
+  providerUserAgent,
+} from "../provider-runtime.ts";
 
 interface ApiKeyProviderActionInput {
   apiKey: string;
@@ -9,7 +14,7 @@ interface ApiKeyProviderActionInput {
   input: Record<string, unknown>;
 }
 
-export const practitestApiBaseUrl = "https://api.practitest.com/api/v2";
+const practitestApiBaseUrl = "https://api.practitest.com/api/v2";
 
 interface PractitestActionInput extends ApiKeyProviderActionInput {
   actionName: string;
@@ -231,7 +236,7 @@ async function requestPractitest(options: PractitestRequestOptions): Promise<unk
     return payload;
   } catch (error) {
     if (error instanceof ProviderRequestError) throw error;
-    if (timeout.didTimeout() || (error instanceof DOMException && error.name === "AbortError")) {
+    if (timeout.didTimeout() || isAbortLikeError(error)) {
       throw new ProviderRequestError(504, "PractiTest request timed out.");
     }
     throw new ProviderRequestError(

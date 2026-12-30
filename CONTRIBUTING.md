@@ -37,6 +37,53 @@ CI runs both suites.
 
 ## Adding Providers
 
+### Choosing where to publish
+
+We welcome pull requests for built-in providers that connect to hosted or self-hosted
+services through public APIs or standard protocols such as WebDAV, IMAP, and SFTP.
+Providers that require Node.js can still fit the catalog.
+
+Use a [custom provider](docs/headless.md#custom-providers) when an integration reads
+the host user's personal files or application databases, reuses a desktop login, or
+depends on a locally installed app or CLI. For example, reading a Mac's Messages
+database gives every authorized caller access to the same user's messages. Custom
+providers also work well for integrations specific to one organization.
+
+Keep the provider in your application or publish it as a separate package. Register
+it in the `customProviders` array when the host calls `createConnectorRuntime`.
+Its actions appear alongside built-in actions and use the same access policies.
+If the public provider API lacks something you need, we welcome issues and pull
+requests to improve it.
+
+#### OpenAI-compatible relays and model routers
+
+We no longer accept pull requests that add a standalone built-in provider solely to
+wrap an OpenAI-compatible API (for example, `list_models` and `create_chat_completion`
+over `/models` and `/chat/completions`) for a third-party relay, reseller, proxy, or
+multi-model router.
+
+Each thin wrapper adds ongoing maintenance, review, and catalog noise without adding
+new protocol capability. It can also imply endorsement of third-party services that
+receive user prompts and API keys.
+
+We may still accept a built-in provider when at least one of the following applies:
+
+- It is a first-party model vendor or major cloud platform operating its own inference
+  infrastructure.
+- It exposes substantial non-OpenAI-compatible APIs or product-specific capabilities
+  (for example, async media generation, fine-tuning, workflows, or platform tools)
+  beyond basic model listing and chat completion pass-through.
+- It is a widely adopted, established gateway or routing platform with clear community
+  demand (for example, OpenRouter or LiteLLM).
+
+To connect another OpenAI-compatible relay or self-hosted endpoint, register a
+[custom provider](docs/headless.md#custom-providers) in your application instead of
+submitting it to the built-in catalog. Maintainers may close relay-only provider pull
+requests that do not meet these criteria. Existing built-in providers are kept for
+compatibility and do not guarantee acceptance of similar new providers.
+
+### Adding a built-in provider
+
 Start a public JSON GET provider with the minimal scaffold:
 
 ```bash

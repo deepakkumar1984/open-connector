@@ -27,12 +27,12 @@ import {
   toProviderExecutionError,
 } from "./provider-runtime.ts";
 
-export type ProviderProxyCredentialHeaderSource =
+type ProviderProxyCredentialHeaderSource =
   | { type: "api_key" }
   | { type: "credential_value"; name: string }
   | { type: "credential_metadata"; name: string };
 
-export interface ProviderProxyCredentialHeader {
+interface ProviderProxyCredentialHeader {
   name: string;
   source: ProviderProxyCredentialHeaderSource;
   prefix?: string;
@@ -40,7 +40,7 @@ export interface ProviderProxyCredentialHeader {
   optional?: boolean;
 }
 
-export interface ProviderProxyBearerResolverInput {
+interface ProviderProxyBearerResolverInput {
   context: ExecutionContext;
   service: string;
   /** Guarded fetch used for provider-owned auxiliary requests such as token minting. */
@@ -49,7 +49,7 @@ export interface ProviderProxyBearerResolverInput {
   signal?: AbortSignal;
 }
 
-export interface ProviderProxyBearerResolution {
+interface ProviderProxyBearerResolution {
   accessToken: string;
   tokenType?: string;
 }
@@ -76,9 +76,9 @@ export type ProviderProxyAuth =
       resolve(input: ProviderProxyBearerResolverInput): Promise<ProviderProxyBearerResolution>;
     };
 
-export type ProviderProxyBaseUrlResolver = (context: ExecutionContext, service: string) => Promise<string> | string;
+type ProviderProxyBaseUrlResolver = (context: ExecutionContext, service: string) => Promise<string> | string;
 
-export type ProviderProxyBaseUrl = string | ProviderProxyBaseUrlResolver;
+type ProviderProxyBaseUrl = string | ProviderProxyBaseUrlResolver;
 
 export interface ProviderProxyRequestCustomizationInput {
   context: ExecutionContext;
@@ -102,6 +102,8 @@ export interface ProviderProxyDefinition {
   /** Fallback values for headers absent after caller headers and proxy auth are applied. */
   defaultHeaders?: Readonly<Record<string, string>>;
   customizeRequest?: (input: ProviderProxyRequestCustomizationInput) => Promise<void> | void;
+  /** Schedule the fetch and body read together within the proxy timeout. */
+  scheduleRequest?: (signal: AbortSignal, send: () => Promise<ProxyExecutionResult>) => Promise<ProxyExecutionResult>;
   /** Parse a failed HTTP response using the same provider error rules as actions. */
   readError?: (response: Response) => Promise<ProviderRequestError>;
   /** Provider-specific credential/signature headers that redirects must not forward cross-origin. */
@@ -214,12 +216,12 @@ export function normalizeProviderProxyHeaders(headersInput: unknown): Headers {
   return headers;
 }
 
-export interface ReadProviderProxyResponseOptions {
+interface ReadProviderProxyResponseOptions {
   maxBytes?: number;
 }
 
 /** The provider's response headers as a proxy result carries them, on success and on error alike. */
-export function readProviderProxyResponseHeaders(response: Response): Record<string, string> {
+function readProviderProxyResponseHeaders(response: Response): Record<string, string> {
   return Object.fromEntries(response.headers.entries());
 }
 
@@ -430,30 +432,33 @@ export function defineProviderProxy(input: ProviderProxyDefinition): ProviderPro
           }
         }
 
-        const response = await egressFetch(url, init);
-        if (!response.ok) {
-          // An unfollowed redirect's body and `Location` may carry a signed target URL: a provider error
-          // parser would surface the body, so the shared reader withholds it, and its headers stay out too.
-          const redirected = response.status >= 300 && response.status < 400;
-          const fallbackMessage = `provider request failed with HTTP ${response.status}`;
-          const error =
-            input.readError && !redirected
-              ? await readProviderErrorWith(input.readError, response, fallbackMessage, timeout.signal)
-              : new ProviderRequestError(
-                  response.status,
-                  await readProviderProxyErrorMessage(response, fallbackMessage),
-                );
-          return toProviderProxyError(
-            error,
-            "provider request failed",
-            redirected ? undefined : readProviderProxyResponseHeaders(response),
-          );
-        }
+        const send = async (): Promise<ProxyExecutionResult> => {
+          const response = await egressFetch(url, init);
+          if (!response.ok) {
+            // An unfollowed redirect's body and `Location` may carry a signed target URL: a provider error
+            // parser would surface the body, so the shared reader withholds it, and its headers stay out too.
+            const redirected = response.status >= 300 && response.status < 400;
+            const fallbackMessage = `provider request failed with HTTP ${response.status}`;
+            const error =
+              input.readError && !redirected
+                ? await readProviderErrorWith(input.readError, response, fallbackMessage, timeout.signal)
+                : new ProviderRequestError(
+                    response.status,
+                    await readProviderProxyErrorMessage(response, fallbackMessage),
+                  );
+            return toProviderProxyError(
+              error,
+              "provider request failed",
+              redirected ? undefined : readProviderProxyResponseHeaders(response),
+            );
+          }
 
-        return {
-          ok: true,
-          response: await readProviderProxyResponse(response, { maxBytes: input.maxResponseBytes }),
+          return {
+            ok: true,
+            response: await readProviderProxyResponse(response, { maxBytes: input.maxResponseBytes }),
+          };
         };
+        return await (input.scheduleRequest ? input.scheduleRequest(timeout.signal, send) : send());
       } catch (error) {
         // Only the local budget becomes the shared 504 timeout; a caller abort stays an abort.
         if (error instanceof ProviderRequestError || !timeout.didTimeout()) {
